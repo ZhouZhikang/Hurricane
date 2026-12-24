@@ -1,0 +1,33 @@
+{
+  "name": "hurricane",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Hurricane — 一个可本地运行的 AI 公司工作台。",
+  "scripts": {
+    "dev": "concurrently -k -n api,web -c green,cyan \"node --watch server/index.js\" \"vite --port 5173\"",
+    "dev:api": "node --watch server/index.js",
+    "dev:web": "vite --port 5173",
+    "build": "tsc --noEmit && vite build",
+    "start": "node server/index.js",
+    "preview": "vite preview",
+    "test": "node --test server/*.test.js"
+  },
+  "dependencies": {
+    "@fontsource-variable/manrope": "^5.3.2",
+    "@fontsource/instrument-serif": "^5.3.1",
+    "express": "^5.3.0",
+    "lucide-react": "^1.95.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "concurrently": "^10.1.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5"
+  }
+}

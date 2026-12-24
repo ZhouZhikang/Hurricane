@@ -1,0 +1,5 @@
+node_modules/
+dist/
+data/company.json
+data/*.backup-*
+.DS_Store
