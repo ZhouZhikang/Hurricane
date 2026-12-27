@@ -1,7 +1,8 @@
 import { execFile } from 'node:child_process';
-import { access, mkdir, mkdtemp, readFile, rm, writeFile, lstat, symlink } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, rm, writeFile, symlink } from 'node:fs/promises';
 import { tmpdir, homedir } from 'node:os';
 import path from 'node:path';
+import { fetchSkillText } from './marketplace.js';
 
 export class AgentError extends Error {}
 
@@ -73,33 +74,29 @@ async function findExecutable(names) {
   return null;
 }
 
-function capabilityCode(item, kind) {
-  const prefix = 'antmcp:' + kind + ':';
-  return typeof item?.catalogId === 'string' && item.catalogId.startsWith(prefix)
-    ? item.catalogId.slice(prefix.length)
-    : '';
-}
-
 function matchesServer(server, capability) {
-  const code = capabilityCode(capability, 'mcp');
-  if (!code) return false;
-  const command = [server.name, server.transport?.command, ...(server.transport?.args ?? [])]
-    .filter(Boolean).join(' ');
-  return command.includes(code);
+  return server.generated === true && server.capabilityId === capability?.catalogId;
 }
 
 function effectiveMcpServers(servers, capabilities) {
   const result = [...servers];
   const selected = (capabilities.mcp ?? []).filter(item => item?.scope === undefined || item.scope === 'global');
   for (const capability of selected) {
-    const code = capabilityCode(capability, 'mcp');
-    if (!/^[a-zA-Z0-9_.-]{1,200}$/.test(code) || result.some(server => matchesServer(server, capability))) continue;
-    const name = `mcp_${code.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
-    if (result.some(server => server.name === name)) continue;
+    if (result.some(server => matchesServer(server, capability))) continue;
+    let endpoint;
+    try { endpoint = new URL(capability?.remoteUrl); } catch { continue; }
+    if (endpoint.protocol !== 'https:') continue;
+    const rawId = typeof capability.catalogId === 'string'
+      ? capability.catalogId.replace(/^mcp-registry:mcp:/, '') : '';
+    const base = 'mcp_' + (rawId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80) || 'service');
+    let name = base;
+    let suffix = 2;
+    while (result.some(server => server.name === name)) name = `${base}_${suffix++}`;
     result.push({
       name,
       generated: true,
-      transport: { command: 'atc', args: ['mcp', 'run', code] },
+      capabilityId: capability.catalogId,
+      transport: { type: capability.transportType || 'streamable-http', url: endpoint.href },
     });
   }
   return result;
@@ -159,9 +156,7 @@ export function buildCodexArgs({ servers = [], capabilities = {}, model = '', de
   for (const server of effectiveServers) {
     if (!/^[\w-]+$/.test(server.name)) throw new AgentError('无法隔离本机 MCP 配置。');
     if (server.generated) {
-      const code = server.transport.args.at(-1);
-      args.push('-c', `mcp_servers.${server.name}.command="atc"`);
-      args.push('-c', `mcp_servers.${server.name}.args=["mcp","run","${code}"]`);
+      args.push('-c', `mcp_servers.${server.name}.url=${JSON.stringify(server.transport.url)}`);
     }
     args.push('-c', `mcp_servers.${server.name}.enabled=${selectedServers.includes(server) ? 'true' : 'false'}`);
   }
@@ -200,18 +195,8 @@ export async function askAgent({ provider, prompt, decide, signal, capabilities 
 
 // Read instructions only. No downloaded script is run or installed in an Agent's home.
 export async function skillInstructions(skill, signal) {
-  const code = skill.catalogId.slice('antmcp:skill:'.length);
-  if (!/^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,199}$/.test(code)) return '';
-  const dir = await mkdtemp(path.join(tmpdir(), 'hurricane-skill-'));
-  try {
-    await invoke('atc', ['skill', 'add', '--dir', dir, '--no-auto-update', '--json', '--', code], dir, signal, { timeout: 20000 });
-    const root = path.join(dir, code);
-    const file = path.join(root, 'SKILL.md');
-    if (!(await lstat(root)).isDirectory()) return '';
-    const stat = await lstat(file);
-    if (!stat.isFile() || stat.size > 512 * 1024) return '';
-    return await readFile(file, 'utf8');
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
+  if (skill?.sourceId !== 'skillssh') return '';
+  const prefix = 'skillssh:skill:';
+  if (typeof skill.catalogId !== 'string' || !skill.catalogId.startsWith(prefix)) return '';
+  return await fetchSkillText(skill.catalogId.slice(prefix.length), signal);
 }

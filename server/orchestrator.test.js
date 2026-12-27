@@ -14,9 +14,9 @@ function addNode(state, node) {
   });
 }
 
-test('initial workspace is a clean CEO scaffold with a live market and no demo entries', () => {
+test('initial workspace is a clean CEO scaffold with open markets and no demo entries', () => {
   const state = createInitialState();
-  assert.equal(state.schema, 6);
+  assert.equal(state.schema, 7);
   assert.equal(state.nodes.length, 1);
   const ceo = state.nodes[0];
   assert.equal(ceo.id, state.company.ceoId);
@@ -36,7 +36,7 @@ test('initial workspace is a clean CEO scaffold with a live market and no demo e
   assert.ok(state.providers.some((provider) => provider.id === 'deepseek-harness'));
   assert.equal('providerId' in ceo, false);
   assert.deepEqual([state.skillCatalog, state.mcpCatalog, state.cliCatalog], [[], [], []]);
-  assert.deepEqual(state.marketplaces.map(m => m.id), ['antmcp']);
+  assert.deepEqual(state.marketplaces, []);
 });
 
 test('older seeded schemas are replaced by the clean workspace', () => {
@@ -47,7 +47,7 @@ test('older seeded schemas are replaced by the clean workspace', () => {
     oldState.tasks.push({ id: 'legacy-task' });
 
     const migrated = migrateState(oldState);
-    assert.equal(migrated.schema, 6);
+    assert.equal(migrated.schema, 7);
     assert.equal(migrated.nodes.length, 1);
     assert.equal(migrated.nodes[0].name, '待任命的 CEO');
     assert.equal(migrated.tasks.length, 0);
@@ -67,7 +67,7 @@ test('schema 3 keeps the workspace and gains the CLI catalog', () => {
   oldState.tasks.push({ id: 'kept-task' });
 
   const migrated = migrateState(oldState);
-  assert.equal(migrated.schema, 6);
+  assert.equal(migrated.schema, 7);
   assert.equal(migrated.nodes.length, 2);
   assert.equal(migrated.tasks.length, 1);
   assert.deepEqual(migrated.cliCatalog, []);
@@ -113,7 +113,7 @@ test('schema 4 keeps the workspace and migrates runtime binding to a global sett
   oldState.tasks.push({ id: 'kept-task' });
 
   const migrated = migrateState(oldState);
-  assert.equal(migrated.schema, 6);
+  assert.equal(migrated.schema, 7);
   assert.equal(migrated.company.defaultProviderId, 'deepseek-harness');
   assert.ok(migrated.providers.some((provider) => provider.id === 'deepseek-harness'));
   assert.ok(migrated.providers.every((provider) => provider.id !== 'deepseek'));

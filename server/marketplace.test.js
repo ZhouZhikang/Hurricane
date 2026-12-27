@@ -4,9 +4,47 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInitialState, migrateState } from './seed.js';
-import { createAntMarket } from './adapters/marketplace.js';
+import { createOpenMarket, fetchSkillText } from './adapters/marketplace.js';
 
-test('schema 5 retires only demo sources and their assignments, keeping user data', () => {
+const response = (body, status = 200) => ({
+  ok: status >= 200 && status < 300,
+  status,
+  json: async () => body,
+});
+
+test('schema 6 retires Ant ToolCenter records and keeps non-legacy entries', () => {
+  const old = createInitialState();
+  old.schema = 6;
+  old.marketplaces = [{ id: 'antmcp' }, { id: 'market-mine' }];
+  old.skills = [
+    { sourceId: 'antmcp', catalogId: 'antmcp:skill:old' },
+    { sourceId: 'skillssh', catalogId: 'skillssh:skill:a/b/c' },
+  ];
+  old.skillCatalog = [{ id: 'old', sourceId: 'antmcp' }, { id: 'upload-1', sourceId: 'upload', content: '我的 Skill' }];
+  old.mcpCatalog = [{ id: 'old', sourceId: 'antmcp' }];
+  old.mcpServers = [{ sourceId: 'antmcp' }, { sourceId: 'host', name: 'host', generated: true, capabilityId: 'x' }];
+  old.cliCatalog = [{ id: 'old', sourceId: 'antmcp' }, { id: 'mine', sourceId: 'local', name: 'mine' }];
+  old.cliTools = [{ sourceId: 'antmcp' }, { sourceId: 'local', catalogId: 'mine', name: 'mine' }];
+  old.knowledge.push({ id: 'keep' });
+
+  const next = migrateState(old);
+  assert.equal(next.schema, 7);
+  assert.deepEqual(next.marketplaces, [{ id: 'market-mine' }]);
+  assert.deepEqual(next.skills, [old.skills[1]]);
+  assert.deepEqual(next.skillCatalog, [old.skillCatalog[1]]);
+  assert.deepEqual(next.mcpCatalog, []);
+  assert.equal(next.mcpServers.length, 1);
+  assert.equal(next.mcpServers[0].sourceId, 'host');
+  assert.equal(next.mcpServers[0].scope, 'global');
+  assert.equal(next.mcpServers[0].ownerId, null);
+  assert.deepEqual(next.cliCatalog, [old.cliCatalog[1]]);
+  assert.deepEqual(next.cliTools, [{ ...old.cliTools[1], scope: 'global', ownerId: null }]);
+  assert.deepEqual(next.knowledge, old.knowledge);
+  assert.equal(old.skills.length, 2, 'migration must not mutate the old snapshot');
+  assert.equal(migrateState(next), next);
+});
+
+test('schema 5 migrates directly to schema 7 and drops old market records', () => {
   const old = createInitialState();
   old.schema = 5;
   old.marketplaces = [{ id: 'smithery' }, { id: 'skills-sh' }, { id: 'market-mine' }];
@@ -18,7 +56,8 @@ test('schema 5 retires only demo sources and their assignments, keeping user dat
   old.cliTools = [{ sourceId: 'local', catalogId: 'mine' }, { sourceId: 'builtin' }];
   old.knowledge.push({ id: 'keep' });
   const next = migrateState(old);
-  assert.deepEqual(next.marketplaces.map(x => x.id), ['antmcp', 'market-mine']);
+  assert.equal(next.schema, 7);
+  assert.deepEqual(next.marketplaces.map(x => x.id), ['market-mine']);
   assert.deepEqual([next.skills, next.skillCatalog, next.mcpServers, next.mcpCatalog], [[], [], [], []]);
   assert.deepEqual(next.cliCatalog, [old.cliCatalog[1]]);
   assert.deepEqual(next.cliTools, [{ ...old.cliTools[0], scope: 'global', ownerId: null }]);
@@ -41,83 +80,125 @@ test('market migration backs up the original file once before saving', async t =
   const before = JSON.stringify({ ...createInitialState(), schema: 5, cliTools: [{ sourceId: 'builtin' }] });
   writeFileSync(file, before);
   assert.deepEqual(loadState().cliTools, []);
-  assert.equal(loadState().schema, 6);
+  assert.equal(loadState().schema, 7);
   const copies = readdirSync(dir).filter(f => f.startsWith('company.json.backup-'));
   assert.equal(copies.length, 1);
   assert.equal(readFileSync(join(dir, copies[0]), 'utf8'), before);
 });
 
-test('queries use fixed commands, preserve literal keywords and expose only catalog fields', async () => {
-  const market = createAntMarket(async (file, args, options) => {
-    assert.equal(file, 'atc');
-    assert.ok(!options.shell);
-    assert.deepEqual(args.slice(0, 2), ['mcp', 'search']);
-    assert.deepEqual(args.slice(-2), ['--', '--env test; ls']);
-    assert.equal(args[args.indexOf('--page') + 1], '2');
-    return { stdout: JSON.stringify({ total: 13, list: [
-      { name: 'Docs', serverCode: 'docs', tags: ['Office'], owner: 'private' },
-    ] }) };
+test('Skills.sh search maps public ids and does not send a one-character query upstream', async () => {
+  const calls = [];
+  const market = createOpenMarket(async (url, options) => {
+    calls.push(url);
+    assert.match(options.headers['user-agent'], /^Hurricane\//);
+    return response({ skills: [
+      { id: 'vercel-labs/skills/find-skills', source: 'vercel-labs/skills', skillId: 'find-skills', name: 'find-skills', installs: 1234 },
+      { id: '' },
+    ] });
   });
-  const { items, total } = await market.search({ kind: 'mcp', query: '--env test; ls', page: 2 });
-  assert.equal(total, 13);
-  assert.equal(items[0].category, 'Office');
-  assert.ok(!('owner' in items[0]));
-  assert.ok(!('tools' in items[0]));
-  assert.deepEqual(market.find('mcp', items[0].id), items[0]);
-  assert.equal(market.find('skill', items[0].id), undefined);
-  assert.equal(market.find('mcp', 'unknown'), undefined);
+  const result = await market.search({ kind: 'skill', query: 'find', page: 1 });
+  assert.equal(calls[0], 'https://skills.sh/api/search?q=find&limit=12');
+  assert.equal(result.total, 1);
+  assert.equal(result.items[0].id, 'skillssh:skill:vercel-labs/skills/find-skills');
+  assert.equal(result.items[0].sourceId, 'skillssh');
+  assert.match(result.items[0].description, /1,234/);
+  assert.equal(market.find('skill', result.items[0].id), result.items[0]);
+
+  calls.length = 0;
+  assert.deepEqual((await market.search({ kind: 'skill', query: 'x', page: 1 })).items, []);
+  assert.equal(calls.length, 0);
+  await market.search({ kind: 'skill', query: '', page: 1 });
+  assert.equal(calls[0], 'https://skills.sh/api/search?q=agent&limit=12');
 });
 
-test('Skill and CLI use ATC identifiers, not names or download URLs', async () => {
-  const market = createAntMarket(async (_, args) => ({ stdout: JSON.stringify(args[0] === 'skill'
-    ? { total: 1, list: [{ userProvidedSkillId: 'doc-one', name: 'Document', officeDownloadUrl: 'secret' }] }
-    : { total: 1, cli: [{ cliCode: 'ant.cli.docs', cliName: 'docs', cliDesc: 'Find docs' }] }) }));
-  const skill = await market.search({ kind: 'skill' });
-  assert.equal(skill.items[0].id, 'antmcp:skill:doc-one');
-  assert.ok(!JSON.stringify(skill).includes('secret'));
-  const cli = await market.search({ kind: 'cli' });
-  assert.equal(cli.items[0].id, 'antmcp:cli:ant.cli.docs');
-  assert.equal(cli.items[0].description, 'Find docs');
-});
-
-test('empty results stay empty, errors never return demos or raw credentials', async () => {
-  const market = createAntMarket(async () => ({ stdout: '{"list":[],"total":0}' }));
-  assert.deepEqual((await market.search({ kind: 'mcp' })).items, []);
-  for (const args of [{ kind: 'other' }, { kind: 'cli', page: 0 }, { kind: 'skill', page: 2 }, { kind: 'mcp', query: ['a'] }]) {
-    await assert.rejects(market.search(args), {status: 400});
-  }
-  for (const stdout of ['<html>SSO</html>', '{"success":false,"error":"secret"}', '{"list":[{}],"total":1}']) {
-    const failing = createAntMarket(async () => ({ stdout }));
-    await assert.rejects(failing.search({ kind: 'mcp' }), e => e.status === 502 && !e.message.includes('secret'));
-  }
-  const missing = createAntMarket(async () => { throw Object.assign(new Error(), { code: 'ENOENT' }); });
-  await assert.rejects(missing.search({ kind: 'mcp' }), /atc/);
-});
-
-test('details use trusted names for CLI, catalog codes for MCP and Skill, and return display fields only', async () => {
-  const market = createAntMarket(async (file, args) => {
-    assert.equal(file, 'atc');
-    const kind = args[0];
-    assert.deepEqual(args.slice(1), ['info', '--json', '--no-auto-update', '--', kind === 'cli' ? 'docs' : 'code']);
-    const data = { name: 'docs', description: 'a'.repeat(900), owner: 'private', endpoints: ['private'],
-      categoryName: '["工程","协作"]', statistics: { downloadCount: 20 }, tags: ['配套', '配套'],
-      labels: [{ name: '官方' }], runModeDesc: 'Remote', version: 'v2' };
-    return { stdout: JSON.stringify(kind === 'mcp' ? { data, permission: 'private' } : data) };
+test('MCP registry filters to active latest servers with https remotes', async () => {
+  const official = { 'io.modelcontextprotocol.registry/official': { isLatest: true, status: 'active' } };
+  const market = createOpenMarket(async url => {
+    assert.match(url, /\?limit=100&search=github%20tools$/);
+    return response({ servers: [
+      { server: { name: 'acme/tools', title: 'Acme Tools', description: 'helpful', version: '1.0.0',
+        remotes: [{ type: 'streamable-http', url: 'https://mcp.example.com/mcp' }] }, _meta: official },
+      { server: { name: 'acme/old', remotes: [{ url: 'https://old.example.com' }] }, _meta: { ...official,
+        'io.modelcontextprotocol.registry/official': { isLatest: false, status: 'active' } } },
+      { server: { name: 'acme/local', remotes: [{ url: 'http://localhost:3000' }] }, _meta: official },
+      { server: { name: 'acme/tools', remotes: [{ url: 'https://mcp.example.com/mcp' }] }, _meta: official },
+    ] });
   });
-  for (const kind of ['mcp', 'skill', 'cli']) {
-    const item = { id: 'installation', catalogId: 'antmcp:' + kind + ':code', name: 'docs' };
-    const detail = await market.detail(kind, item);
-    assert.equal(detail.description.length, 900);
-    assert.equal(detail.category, '工程 / 协作');
-    assert.equal(detail.downloads, 20);
-    assert.deepEqual(detail.tags, [kind === 'cli' ? '官方' : '配套']);
-    assert.ok(!JSON.stringify(detail).includes('private'));
-  }
-  await assert.rejects(market.detail('mcp', { id: 'antmcp:skill:code' }), { status: 400 });
+  const { items } = await market.search({ kind: 'mcp', query: 'github tools', page: 1 });
+  assert.equal(items.length, 1);
+  assert.equal(items[0].id, 'mcp-registry:mcp:acme/tools');
+  assert.equal(items[0].name, 'Acme Tools');
+  assert.equal(items[0].remoteUrl, 'https://mcp.example.com/mcp');
+  assert.equal(items[0].requiresAuth, false);
+  const detail = await market.detail('mcp', items[0]);
+  assert.match(detail.mode, /远程 MCP/);
+  assert.equal(detail.remoteUrl, 'https://mcp.example.com/mcp');
 });
 
-test('detail errors keep raw responses private', async () => {
-  const market = createAntMarket(async () => ({ stdout: '{"success":false,"error":"secret"}' }));
-  await assert.rejects(market.detail('skill', { id: 'antmcp:skill:docs' }),
-    error => error.status === 502 && !error.message.includes('secret'));
+test('Skills.sh detail reads SKILL.md, with frontmatter parsed into a description', async () => {
+  const content = '---\nname: Deploy Helper\ndescription: Ship safely\n---\n# Deploy Helper\n\nAlways verify.';
+  const market = createOpenMarket(async (url) => {
+    assert.equal(url, 'https://skills.sh/api/download/acme/skills/deploy');
+    return response({ files: [{ path: 'SKILL.md', contents: content }, { path: 'scripts/run.sh', contents: 'rm -rf' }] });
+  });
+  const item = { sourceId: 'skillssh', catalogId: 'skillssh:skill:acme/skills/deploy', name: 'Deploy', description: 'old' };
+  const detail = await market.detail('skill', item);
+  assert.equal(detail.description, 'Ship safely');
+  assert.equal(detail.content, content);
+  assert.equal(detail.mode, 'SKILL.md 指令');
+  assert.equal(await fetchSkillText('acme/skills/deploy', undefined, async () => response({ files: [{ path: 'SKILL.md', contents: content }] })), content);
+  assert.equal(await fetchSkillText('not a valid id', undefined, async () => { throw Error('must not fetch'); }), '');
+});
+
+test('uploaded Skill detail stays local and does not call an upstream', async () => {
+  let called = false;
+  const market = createOpenMarket(async () => { called = true; return response({}); });
+  const detail = await market.detail('skill', { sourceId: 'upload', id: 'upload-1', description: '本地说明', content: '# 本地' });
+  assert.equal(detail.content, '# 本地');
+  assert.equal(called, false);
+});
+
+test('Homebrew query resolves a formula, caches it and maps public fields', async () => {
+  let calls = 0;
+  const formula = {
+    name: 'jq', desc: 'JSON processor', versions: { stable: '1.8.2' }, license: 'MIT',
+    homepage: 'https://jqlang.github.io/jq/', executables: ['jq'], analytics: { install_on_request: { '365d': { jq: 999 } } },
+  };
+  const market = createOpenMarket(async (url) => {
+    calls++;
+    assert.equal(url, 'https://formulae.brew.sh/api/formula/jq.json');
+    return response(formula);
+  });
+  const first = await market.search({ kind: 'cli', query: 'jq', page: 1 });
+  assert.equal(first.items.length, 1);
+  assert.deepEqual({
+    id: first.items[0].id, command: first.items[0].command, version: first.items[0].version,
+    installs: first.items[0].installs, license: first.items[0].license,
+  }, { id: 'homebrew:cli:jq', command: 'jq', version: '1.8.2', installs: 999, license: 'MIT' });
+  await market.search({ kind: 'cli', query: 'jq', page: 1 });
+  assert.equal(calls, 1);
+  const detail = await market.detail('cli', first.items[0]);
+  assert.equal(detail.version, '1.8.2');
+  assert.match(detail.mode, /命令行 · jq/);
+  assert.equal(calls, 1);
+});
+
+test('invalid requests are rejected and upstream errors stay friendly', async () => {
+  const market = createOpenMarket(async () => response({ skills: [] }));
+  for (const args of [{ kind: 'other' }, { kind: 'cli', page: 0 }, { kind: 'mcp', query: ['a'] }, { kind: 'skill', page: 10001 }]) {
+    await assert.rejects(market.search(args), { status: 400 });
+  }
+  const broken = createOpenMarket(async () => response({ nope: true }));
+  await assert.rejects(broken.search({ kind: 'skill', query: 'test', page: 1 }),
+    error => error.status === 502 && /Skills\.sh/.test(error.message));
+  const missing = createOpenMarket(async () => { throw new TypeError('fetch failed'); });
+  await assert.rejects(missing.search({ kind: 'skill', query: 'test', page: 1 }),
+    error => error.status === 502 && /无法连接 Skills\.sh/.test(error.message));
+});
+
+test('details validate both kind and source id', async () => {
+  const market = createOpenMarket(async () => { throw Error('must not fetch'); });
+  await assert.rejects(market.detail('mcp', { sourceId: 'skillssh', catalogId: 'skillssh:skill:a/b/c' }), { status: 400 });
+  await assert.rejects(market.detail('skill', { sourceId: 'skillssh', catalogId: 'skillssh:skill:../bad' }), { status: 400 });
+  await assert.rejects(market.detail('unknown', {}), { status: 400 });
 });

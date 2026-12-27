@@ -47,6 +47,9 @@ export interface CatalogSkill {
   description: string;
   icon: string;
   sourceId: string;
+  installs?: number;
+  homepage?: string;
+  license?: string;
 }
 
 export interface InstalledSkill extends CatalogSkill {
@@ -95,6 +98,12 @@ export interface McpCatalogItem {
   sourceId: string;
   description: string;
   tools?: number;
+  installs?: number;
+  remoteUrl?: string;
+  transportType?: string;
+  homepage?: string;
+  repositoryUrl?: string;
+  requiresAuth?: boolean;
 }
 
 export interface InstalledMcp extends McpCatalogItem {
@@ -114,6 +123,9 @@ export interface CliCatalogItem {
   icon: string;
   sourceId: string;
   command: string;
+  installs?: number;
+  homepage?: string;
+  license?: string;
 }
 
 export interface InstalledCli extends CliCatalogItem {

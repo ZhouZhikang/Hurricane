@@ -508,10 +508,11 @@ h1, h2, h3, h4 { font-weight: 600; letter-spacing: -0.012em; }
 .local-agent .engine-default { gap: 5px; font-size: 10px; padding: 4px 7px; }
 .manual-engines { margin-top: 24px; }
 
-/* Live Ant ToolCenter catalogs */
+/* Live public marketplace catalogs */
 .atc-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 255px), 1fr)); margin-bottom: 14px; }
 .atc-preview { padding: 18px; color: var(--muted); font-size: 12px; }
 .atc-preview h2 { margin: 0; color: var(--text); font-size: 14px; }
+.atc-preview .atc-source { margin: 4px 0 0; color: var(--faint); font-family: var(--mono); font-size: 10px; letter-spacing: .02em; }
 .atc-total { display: flex; align-items: baseline; gap: 10px; }
 .atc-total strong { color: var(--lime); font: 600 28px var(--mono, monospace); }
 .atc-preview ul { padding: 0; list-style: none; margin: 12px 0; }

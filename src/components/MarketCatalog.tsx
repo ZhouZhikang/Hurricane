@@ -10,6 +10,9 @@ interface Catalogs {
 }
 
 export type Kind = keyof Catalogs;
+export const marketSourceNames: Record<Kind, string> = {
+  skill: 'Skills.sh', mcp: 'MCP 官方注册表', cli: 'Homebrew',
+};
 type Result<T> = { items: T[]; total: number; pageSize: number };
 
 export function useMarket<K extends Kind>(kind: K, local: Catalogs[K][] = []) {
@@ -25,7 +28,7 @@ export function useMarket<K extends Kind>(kind: K, local: Catalogs[K][] = []) {
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       try {
-        const data = await request<Result<Catalogs[K]>>('/api/marketplaces/antmcp/search', {
+        const data = await request<Result<Catalogs[K]>>('/api/marketplaces/search', {
           method: 'POST',
           body: JSON.stringify({ kind, query, page }),
           signal: controller.signal,
@@ -75,8 +78,8 @@ export function MarketControls({ market }: { market: ReturnType<typeof useMarket
     <>
       <div className="atc-controls">
         <div role="status">
-          <span>Ant ToolCenter</span>
-          {kind === 'cli' && !search.trim() && ' · 热门搜索「cli」'}
+          <span>{marketSourceNames[kind]}</span>
+          {kind === 'cli' && !search.trim() && ' · 热门公式'}
           {loading ? ' · 正在查询…' : error ? <span className="atc-error"> · {error}</span> : (
             <>
               {' · '}{total?.toLocaleString()} 条结果

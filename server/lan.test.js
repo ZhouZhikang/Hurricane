@@ -56,7 +56,7 @@ test('LAN entry authenticates the browser, blocks cross-origin writes and rotate
   const csrf = bootstrap.headers['x-hurricane-csrf'];
   assert.ok(csrf);
   const headers = { cookie, 'x-hurricane-csrf': csrf };
-  for (const [path, method] of [['/api/nodes/ceo', 'PATCH'], ['/api/marketplaces/antmcp/search', 'POST']]) {
+  for (const [path, method] of [['/api/nodes/ceo', 'PATCH'], ['/api/marketplaces/search', 'POST']]) {
     assert.equal((await request(path, headers, method)).statusCode, 200);
     assert.equal((await request(path, { ...headers, origin: 'null' }, method)).statusCode, 200);
     assert.equal((await request(path, { ...headers, origin: 'http://other.test' }, method)).statusCode, 403);

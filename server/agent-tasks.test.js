@@ -95,7 +95,7 @@ test('invalid, duplicate or indirect assignments never create child tasks', asyn
 
 test('a market skill is read once per task and a failed download falls back to its description', async () => {
   const { state, root, run } = setup();
-  const skill = { scope: 'global', catalogId: 'antmcp:skill:demo', name: '市场技能', description: '报价说明' };
+  const skill = { scope: 'global', sourceId: 'skillssh', catalogId: 'skillssh:skill:acme/demo', name: '市场技能', description: '报价说明' };
   state.skills.push(skill, { ...skill, scope: 'personal', ownerId: 'ceo' });
   let downloads = 0;
   await run(({ skills, employee }, decide) => {

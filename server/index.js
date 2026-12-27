@@ -17,7 +17,7 @@ import {
   recoverInterruptedTasks,
   syncNodeStatus,
 } from './orchestrator.js';
-import { createAntMarket, adapterSupportsType, getMarketAdapter, listMarketAdapters } from './adapters/marketplace.js';
+import { createOpenMarket, adapterSupportsType, getMarketAdapter, listMarketAdapters } from './adapters/marketplace.js';
 import { createScanner, engineView, isBuiltinAgent } from './local-agents.js';
 import { runAgentTask } from './agent-tasks.js';
 import { AgentError } from './adapters/agent.js';
@@ -28,7 +28,7 @@ const app = express();
 const PORT = Number(process.env.PORT) || 8787;
 const HOST = '127.0.0.1';
 const state = loadState();
-const antMarket = createAntMarket();
+const openMarket = createOpenMarket();
 const scanAgents = createScanner();
 let agentScan = await scanAgents();
 const running = new Map();
@@ -377,7 +377,7 @@ app.post('/api/skills/install', (req, res) => {
   const body = req.body ?? {};
   const scope = body.scope === 'personal' ? 'personal' : body.scope === 'global' ? 'global' : null;
   if (!scope) return res.status(400).json({ error: '请选择分配范围' });
-  const item = antMarket.find('skill', body.catalogId) ?? state.skillCatalog.find(entry => entry.id === body.catalogId);
+  const item = openMarket.find('skill', body.catalogId) ?? state.skillCatalog.find(entry => entry.id === body.catalogId);
   if (!item) return res.status(404).json({ error: 'Skill 条目不可用，请刷新目录后重试。' });
   const ownerId = scope === 'personal' ? cleanText(body.nodeId, 80) : null;
   if (scope === 'personal') {
@@ -547,12 +547,12 @@ app.patch('/api/providers/:id', (req, res) => {
 });
 
 // ---------- marketplaces ----------
-app.post('/api/marketplaces/antmcp/search', async (req, res) => {
+app.post('/api/marketplaces/search', async (req, res) => {
   if (!req.is('application/json')) return res.status(415).json({ error: '需要 JSON 请求。' });
   const controller = new AbortController();
   res.on('close', () => controller.abort());
   try {
-    const result = await antMarket.search(req.body, controller.signal);
+    const result = await openMarket.search(req.body, controller.signal);
     res.set('Cache-Control', 'no-store').json(result);
   } catch (error) {
     if (!res.destroyed) res.status(error.status || 502).json({ error: error.status ? error.message : '市场查询失败。' });
@@ -570,17 +570,14 @@ app.post('/api/marketplaces/detail', async (req, res) => {
     return res.status(400).json({ error: '请选择有效的目录条目。' });
   }
   const [catalog, installed] = collections[kind];
-  const item = antMarket.find(kind, catalogId) ?? catalog.find(row => row.id === catalogId)
+  const item = openMarket.find(kind, catalogId) ?? catalog.find(row => row.id === catalogId)
     ?? installed.find(row => row.catalogId === catalogId);
   if (!item) return res.status(404).json({ error: '条目已过期，请刷新目录。' });
   res.set('Cache-Control', 'no-store');
-  if (item.sourceId !== 'antmcp') {
-    return res.json({ description: item.description, content: item.sourceId === 'upload' ? item.content : undefined });
-  }
   const controller = new AbortController();
   res.on('close', () => controller.abort());
   try {
-    res.json(await antMarket.detail(kind, item, controller.signal));
+    res.json(await openMarket.detail(kind, item, controller.signal));
   } catch (error) {
     if (!res.destroyed) res.status(error.status || 502).json({ error: error.status ? error.message : '无法读取详情。' });
   }
@@ -626,7 +623,7 @@ function installGlobal(kind, catalog, installed, req, res) {
   if (installed.some(tool => tool.catalogId === body.catalogId)) {
     return res.status(409).json({ error: '已添加到全员共享。' });
   }
-  const item = antMarket.find(kind, body.catalogId) ?? catalog.find(entry => entry.id === body.catalogId);
+  const item = openMarket.find(kind, body.catalogId) ?? catalog.find(entry => entry.id === body.catalogId);
   if (!item) return res.status(404).json({ error: '条目不可用，请刷新目录后重试。' });
   installed.push(globalAssignment(kind, item));
   commitFull(req, res);

@@ -9,7 +9,10 @@ function globalCapabilities(state) {
     description: item.description,
     catalogId: item.catalogId,
     command: item.command,
+    sourceId: item.sourceId,
     scope: 'global',
+    ...(item.remoteUrl ? { remoteUrl: item.remoteUrl, transportType: item.transportType } : {}),
+    ...(item.requiresAuth ? { requiresAuth: true } : {}),
   });
   return {
     mcp: state.mcpServers.filter(item => item.scope === 'global').map(describe),
@@ -128,7 +131,7 @@ export async function runAgentTask(state, taskId, onChange, {
   async function readInstructions(skill) {
     const uploaded = state.skillCatalog.find(item => item.id === skill.catalogId)?.content;
     if (uploaded) return uploaded;
-    if (!skill.catalogId?.startsWith('antmcp:skill:')) return '';
+    if (skill.sourceId !== 'skillssh' || !skill.catalogId?.startsWith('skillssh:skill:')) return '';
     if (!documents.has(skill.catalogId)) {
       const content = await loadSkill(skill, signal).catch(() => '');
       signal.throwIfAborted();

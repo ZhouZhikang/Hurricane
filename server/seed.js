@@ -1,30 +1,37 @@
 import { globalTools } from './capabilities.js';
 import { seedProviders } from './local-agents.js';
-import { antSource } from './adapters/marketplace.js';
-
-const retiredMarkets = new Set(['skills-sh', 'clawhub', 'anthropic-skills', 'smithery']);
+const retiredMarkets = new Set(['skills-sh', 'clawhub', 'anthropic-skills', 'smithery', 'antmcp']);
 const keep = (items = []) => items.filter(item => !retiredMarkets.has(item.sourceId) && item.sourceId !== 'builtin');
-
-function antMarket() {
-  return { ...antSource, addedAt: new Date().toISOString() };
-}
 
 export const GLOBAL_ENGINE_ID = 'deepseek-harness';
 
 export function migrateState(parsed) {
   if (!parsed || typeof parsed !== 'object') return null;
   if (parsed.schema === 6) {
+    return migrateState({
+      ...parsed,
+      schema: 7,
+      marketplaces: (parsed.marketplaces ?? []).filter(m => !retiredMarkets.has(m.id)),
+      skillCatalog: keep(parsed.skillCatalog),
+      skills: keep(parsed.skills),
+      mcpCatalog: keep(parsed.mcpCatalog),
+      mcpServers: keep(parsed.mcpServers),
+      cliCatalog: keep(parsed.cliCatalog),
+      cliTools: keep(parsed.cliTools),
+    });
+  }
+  if (parsed.schema === 7) {
     const mcpServers = globalTools(parsed.mcpServers ?? []);
     const cliTools = globalTools(parsed.cliTools ?? []);
     if (mcpServers === parsed.mcpServers && cliTools === parsed.cliTools) return parsed;
     return { ...parsed, mcpServers, cliTools };
   }
   if (parsed.schema === 5) {
-    const custom = (parsed.marketplaces ?? []).filter(m => !retiredMarkets.has(m.id) && m.id !== antSource.id);
+    const custom = (parsed.marketplaces ?? []).filter(m => !retiredMarkets.has(m.id));
     return migrateState({
       ...parsed,
-      schema: 6,
-      marketplaces: [antMarket(), ...custom],
+      schema: 7,
+      marketplaces: custom,
       skillCatalog: keep(parsed.skillCatalog),
       skills: keep(parsed.skills),
       mcpCatalog: keep(parsed.mcpCatalog),
@@ -70,7 +77,7 @@ export function migrateState(parsed) {
 
 export function createInitialState() {
   return {
-    schema: 6,
+    schema: 7,
     company: {
       name: '未命名公司',
       ceoId: 'ceo',
@@ -95,7 +102,7 @@ export function createInitialState() {
     skillCatalog: [],
     skills: [],
     knowledge: [],
-    marketplaces: [antMarket()],
+    marketplaces: [],
     mcpCatalog: [],
     mcpServers: [],
     cliCatalog: [],

@@ -1,10 +1,10 @@
 import { DetailButton } from '../components/AssetDetail';
 import { useState, type FormEvent } from 'react';
-import { ArrowRight, ExternalLink, Plus, RefreshCw } from 'lucide-react';
+import { ArrowRight, Plus, RefreshCw } from 'lucide-react';
 import type { AppState, MarketplaceType } from '../types';
 import type { AppActions } from '../lib/actions';
 import { Modal } from '../components/Modal';
-import { useMarket, type Kind } from '../components/MarketCatalog';
+import { marketSourceNames, useMarket, type Kind } from '../components/MarketCatalog';
 import { createMarketplace } from '../lib/api';
 import { relativeTime } from '../lib/format';
 
@@ -21,7 +21,7 @@ function CatalogPreview({ kind, actions }: { kind: Kind; actions: AppActions }) 
   return (
     <article className="card market-card atc-preview">
       <div className="market-card-top">
-        <h2>{label}</h2>
+        <div><h2>{label}</h2><p className="atc-source">{marketSourceNames[kind]}</p></div>
         <button className="icon-button" disabled={loading} onClick={() => change(1)} aria-label={`刷新 ${label}`}>
           <RefreshCw size={14} />
         </button>
@@ -30,7 +30,7 @@ function CatalogPreview({ kind, actions }: { kind: Kind; actions: AppActions }) 
         {loading ? '正在读取目录…' : error ? <span className="atc-error">{error}</span> : (
           <div className="atc-total">
             <strong>{total?.toLocaleString()}</strong>
-            {kind === 'cli' ? '包含「cli」的结果' : '当前账号可见'}
+            条结果 · 公开目录
           </div>
         )}
       </div>
@@ -61,30 +61,29 @@ function supportLabel(support: string): string {
 export function MarketsPage({ state, actions }: PageProps) {
   const [addMarketOpen, setAddMarketOpen] = useState(false);
 
-  const bookmarks = state.marketplaces.filter(item => item.id !== 'antmcp');
+  const bookmarks = state.marketplaces;
 
   return (
     <div className="page page-markets">
       <header className="page-head">
         <div>
-          <h1 className="page-title">能力市场 <span className="accent-serif">Ant ToolCenter</span></h1>
-          <p className="page-sub">使用本机 atc 登录身份实时查询。MCP 和 CLI 全员共享，Skill 可按成员分配。</p>
+          <h1 className="page-title">能力市场</h1>
+          <p className="page-sub">
+            Skill 来自 <a href="https://skills.sh/" target="_blank" rel="noopener noreferrer">Skills.sh</a>，MCP 来自 <a href="https://registry.modelcontextprotocol.io/" target="_blank" rel="noopener noreferrer">官方 MCP 注册表</a>，CLI 来自 <a href="https://formulae.brew.sh/" target="_blank" rel="noopener noreferrer">Homebrew</a>。
+          </p>
         </div>
         <div className="page-head-actions">
           <button type="button" className="btn btn-secondary" onClick={() => setAddMarketOpen(true)}>
             <Plus size={15} /> 登记其他市场
           </button>
-          <a href="https://antmcp.alipay.com/" target="_blank" rel="noopener noreferrer" className="btn btn-primary">
-            打开 Ant ToolCenter <ExternalLink size={14} />
-          </a>
         </div>
       </header>
-      <section className="market-grid atc-grid" aria-label="Ant ToolCenter 实时目录">
+      <section className="market-grid atc-grid" aria-label="开源能力目录">
         <CatalogPreview kind="mcp" actions={actions} />
         <CatalogPreview kind="skill" actions={actions} />
         <CatalogPreview kind="cli" actions={actions} />
       </section>
-      <p className="page-sub">分配仅在 Hurricane 中记录归属。工具安装、授权和执行需另行完成。</p>
+      <p className="page-sub">分配仅在 Hurricane 中记录归属。Skill 正文在任务执行时从 Skills.sh 获取，MCP 引用官方注册表中的远程地址，CLI 为 Homebrew 公式。</p>
       {bookmarks.length > 0 && (
         <section className="market-section">
           <div className="section-heading"><h2>其他市场 · 仅登记地址</h2></div>
