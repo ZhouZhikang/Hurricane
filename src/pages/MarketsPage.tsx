@@ -16,7 +16,7 @@ interface PageProps {
 const labels = { mcp: 'MCP 服务', skill: 'Skill', cli: 'CLI' };
 
 function CatalogPreview({ kind, actions }: { kind: Kind; actions: AppActions }) {
-  const { items, error, loading, total, change } = useMarket(kind);
+  const { items, error, loading, total, hasMore, change } = useMarket(kind);
   const label = labels[kind];
   return (
     <article className="card market-card atc-preview">
@@ -27,10 +27,15 @@ function CatalogPreview({ kind, actions }: { kind: Kind; actions: AppActions }) 
         </button>
       </div>
       <div role="status">
-        {loading ? '正在读取目录…' : error ? <span className="atc-error">{error}</span> : (
+        {loading ? '正在读取目录…' : error ? <span className="atc-error">{error}</span> : total !== undefined ? (
           <div className="atc-total">
             <strong>{total?.toLocaleString()}</strong>
             条结果 · 公开目录
+          </div>
+        ) : (
+          <div className="atc-total">
+            <strong>公开目录</strong>
+            {hasMore ? ' · 可继续浏览' : ''}
           </div>
         )}
       </div>

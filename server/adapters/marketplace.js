@@ -1,4 +1,5 @@
-const pageSize = 12;
+const pageSize = 24;
+const skillLimit = 200;
 
 const sources = {
   skill: {
@@ -24,7 +25,14 @@ const hotCli = [
   ['jq', '文本处理'], ['ripgrep', '文本处理'], ['fd', '文本处理'], ['bat', '文本处理'],
   ['fzf', '效率'], ['tmux', '效率'], ['zoxide', '效率'], ['starship', '终端'],
   ['wget', '网络'], ['curl', '网络'], ['tree', '文件'], ['eza', '文件'],
-  ['tldr', '文档'], ['glow', '文档'], ['hyperfine', '效率'], ['uv', '开发'], ['bottom', '系统'],
+  ['tealdeer', '文档'], ['glow', '文档'], ['hyperfine', '效率'], ['uv', '开发'], ['bottom', '系统'],
+  ['htop', '系统'], ['btop', '系统'], ['node', '开发'], ['go', '开发'], ['rust', '开发'],
+  ['pandoc', '文档'], ['ffmpeg', '媒体'], ['imagemagick', '媒体'], ['yt-dlp', '网络'],
+  ['httpie', '网络'], ['git-lfs', '版本控制'], ['shellcheck', '开发'], ['direnv', '开发'],
+  ['mise', '开发'], ['just', '开发'], ['git-delta', '文本处理'], ['sd', '文本处理'],
+  ['dust', '文件'], ['duf', '文件'], ['ncdu', '文件'], ['procs', '系统'], ['xh', '网络'],
+  ['aria2', '网络'], ['rclone', '文件'], ['restic', '备份'], ['stow', '文件'],
+  ['cmake', '开发'], ['ninja', '开发'],
 ];
 const hotCliNames = hotCli.map(([name]) => name);
 
@@ -200,26 +208,58 @@ export function createOpenMarket(fetchImpl = globalThis.fetch) {
     }
   }
 
-  async function searchSkills(query, signal) {
+  async function searchSkills(query, page, signal) {
     const q = query.trim();
-    if (q.length === 1) return [];
-    const data = await get('https://skills.sh/api/search?q=' + encodeURIComponent(q || 'agent') + '&limit=' + pageSize,
+    if (q.length === 1) return { items: [], hasMore: false, total: 0 };
+    const end = page * pageSize;
+    const limit = Math.min(skillLimit, end + 1);
+    const data = await get('https://skills.sh/api/search?q=' + encodeURIComponent(q || 'agent') + '&limit=' + limit,
       'Skills.sh', signal);
     if (!Array.isArray(data?.skills)) throw fail(502, 'Skills.sh 返回了无法识别的数据。');
-    return data.skills.map(skillFromSearch).filter(Boolean);
+    const all = data.skills.map(skillFromSearch).filter(Boolean);
+    const capped = limit === skillLimit && all.length === skillLimit;
+    const exhausted = all.length < limit || capped;
+    return {
+      items: all.slice(end - pageSize, end),
+      hasMore: all.length > end,
+      ...(exhausted ? { total: all.length } : {}),
+      ...(capped ? { notice: `Skills.sh 单次最多返回前 ${skillLimit} 条，可输入关键词缩小范围。` } : {}),
+    };
   }
 
-  async function searchMcp(query, signal) {
-    const url = 'https://registry.modelcontextprotocol.io/v0/servers?limit=100' +
-      (query.trim() ? '&search=' + encodeURIComponent(query.trim()) : '');
-    const data = await get(url, 'MCP 官方注册表', signal);
-    if (!Array.isArray(data?.servers)) throw fail(502, 'MCP 官方注册表返回了无法识别的数据。');
+  async function searchMcp(query, page, signal) {
+    const q = query.trim();
+    const end = page * pageSize;
     const seen = new Set();
-    return data.servers.map(mcpFromSearch).filter(item => {
-      if (!item || seen.has(item.id)) return false;
-      seen.add(item.id);
-      return true;
-    }).slice(0, pageSize);
+    const seenCursors = new Set();
+    let cursor;
+    let exhausted = false;
+    const items = [];
+    while (items.length < end && !exhausted) {
+      const url = 'https://registry.modelcontextprotocol.io/v0/servers?limit=100' +
+        (q ? '&search=' + encodeURIComponent(q) : '') +
+        (cursor ? '&cursor=' + encodeURIComponent(cursor) : '');
+      const data = await get(url, 'MCP 官方注册表', signal);
+      if (!Array.isArray(data?.servers)) throw fail(502, 'MCP 官方注册表返回了无法识别的数据。');
+      for (const row of data.servers) {
+        const item = mcpFromSearch(row);
+        if (!item || seen.has(item.id)) continue;
+        seen.add(item.id);
+        items.push(item);
+      }
+      const next = data.metadata?.nextCursor;
+      if (!next || seenCursors.has(next) || data.servers.length === 0) {
+        exhausted = true;
+      } else {
+        seenCursors.add(next);
+        cursor = next;
+      }
+    }
+    return {
+      items: items.slice(end - pageSize, end),
+      hasMore: items.length > end || !exhausted,
+      ...(exhausted ? { total: items.length } : {}),
+    };
   }
 
   async function getFormula(name, signal) {
@@ -237,21 +277,27 @@ export function createOpenMarket(fetchImpl = globalThis.fetch) {
     }
   }
 
-  async function searchCli(query, signal) {
+  async function searchCli(query, page, signal) {
     const q = query.trim().toLowerCase();
-    let names;
-    if (q) {
-      names = hotCliNames.filter(name => name.includes(q));
-      if (/^[a-z0-9][a-z0-9@+_.-]{0,99}$/.test(q) && !names.includes(q)) names.unshift(q);
-      names = names.slice(0, pageSize);
-    } else {
-      names = hotCli.slice(0, pageSize).map(([name]) => name);
-    }
+    const names = q ? hotCliNames.filter(name => name.includes(q)) : [...hotCliNames];
+    if (q && /^[a-z0-9][a-z0-9@+_.-]{0,99}$/.test(q) && !names.includes(q)) names.unshift(q);
+    const start = (page - 1) * pageSize;
     const category = new Map(hotCli);
-    const results = await mapLimit(names, 4, async name => {
-      try { return await getFormula(name, signal); } catch (error) { if (error?.status === 404) return null; throw error; }
+    let unavailable = 0;
+    const results = await mapLimit(names.slice(start, start + pageSize), 4, async name => {
+      try { return await getFormula(name, signal); } catch (error) {
+        if (error?.status === 404) return null;
+        if (signal?.aborted || ![502, 504].includes(error?.status)) throw error;
+        unavailable++;
+        return null;
+      }
     });
-    return results.map(data => homebrewFromFormula(data, category.get(data?.name) ?? 'CLI')).filter(Boolean);
+    return {
+      items: results.map(data => homebrewFromFormula(data, category.get(data?.name) ?? 'CLI')).filter(Boolean),
+      total: names.length,
+      hasMore: start + pageSize < names.length,
+      ...(unavailable ? { notice: `有 ${unavailable} 个 Homebrew 公式暂时不可用，请稍后刷新重试。` } : {}),
+    };
   }
 
   async function search(input, signal) {
@@ -261,13 +307,11 @@ export function createOpenMarket(fetchImpl = globalThis.fetch) {
         page < 1 || page > 10000) {
       throw fail(400, '请检查目录类型、搜索词和页码。');
     }
-    // The public catalogs are small and the UI asks for a fixed top-N list.
-    // Page is validated for API compatibility; pagination is intentionally not exposed yet.
-    const items = kind === 'skill'
-      ? await searchSkills(query, signal)
-      : kind === 'mcp' ? await searchMcp(query, signal) : await searchCli(query, signal);
-    remember(items);
-    return { items, total: items.length, pageSize };
+    const result = kind === 'skill'
+      ? await searchSkills(query, page, signal)
+      : kind === 'mcp' ? await searchMcp(query, page, signal) : await searchCli(query, page, signal);
+    remember(result.items);
+    return { ...result, page, pageSize };
   }
 
   async function detail(kind, item, signal) {

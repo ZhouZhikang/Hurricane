@@ -97,8 +97,9 @@ test('Skills.sh search maps public ids and does not send a one-character query u
     ] });
   });
   const result = await market.search({ kind: 'skill', query: 'find', page: 1 });
-  assert.equal(calls[0], 'https://skills.sh/api/search?q=find&limit=12');
+  assert.equal(calls[0], 'https://skills.sh/api/search?q=find&limit=25');
   assert.equal(result.total, 1);
+  assert.equal(result.hasMore, false);
   assert.equal(result.items[0].id, 'skillssh:skill:vercel-labs/skills/find-skills');
   assert.equal(result.items[0].sourceId, 'skillssh');
   assert.match(result.items[0].description, /1,234/);
@@ -108,7 +109,35 @@ test('Skills.sh search maps public ids and does not send a one-character query u
   assert.deepEqual((await market.search({ kind: 'skill', query: 'x', page: 1 })).items, []);
   assert.equal(calls.length, 0);
   await market.search({ kind: 'skill', query: '', page: 1 });
-  assert.equal(calls[0], 'https://skills.sh/api/search?q=agent&limit=12');
+  assert.equal(calls[0], 'https://skills.sh/api/search?q=agent&limit=25');
+});
+
+test('Skills.sh pages beyond the first page without pretending a limited batch is the whole total', async () => {
+  const calls = [];
+  const rows = Array.from({ length: 30 }, (_, i) => ({
+    id: `acme/skills/skill-${i}`, source: 'acme/skills', skillId: `skill-${i}`,
+    name: `Skill ${i}`, installs: i,
+  }));
+  const market = createOpenMarket(async url => {
+    calls.push(url);
+    const limit = Number(new URL(url).searchParams.get('limit'));
+    return response({ skills: rows.slice(0, limit) });
+  });
+  const first = await market.search({ kind: 'skill', query: 'agent', page: 1 });
+  assert.equal(calls[0], 'https://skills.sh/api/search?q=agent&limit=25');
+  assert.equal(first.items.length, 24);
+  assert.equal(first.hasMore, true);
+  assert.equal(first.total, undefined);
+  assert.equal(first.page, 1);
+  assert.equal(first.pageSize, 24);
+  assert.equal(first.items[0].id, 'skillssh:skill:acme/skills/skill-0');
+  const second = await market.search({ kind: 'skill', query: 'agent', page: 2 });
+  assert.equal(calls[1], 'https://skills.sh/api/search?q=agent&limit=49');
+  assert.equal(second.items.length, 6);
+  assert.equal(second.items[0].id, 'skillssh:skill:acme/skills/skill-24');
+  assert.equal(second.hasMore, false);
+  assert.equal(second.total, 30);
+  assert.equal(second.page, 2);
 });
 
 test('MCP registry filters to active latest servers with https remotes', async () => {
@@ -133,6 +162,36 @@ test('MCP registry filters to active latest servers with https remotes', async (
   const detail = await market.detail('mcp', items[0]);
   assert.match(detail.mode, /远程 MCP/);
   assert.equal(detail.remoteUrl, 'https://mcp.example.com/mcp');
+});
+
+test('MCP registry follows its cursor to fill later pages', async () => {
+  const calls = [];
+  const official = { 'io.modelcontextprotocol.registry/official': { isLatest: true, status: 'active' } };
+  const row = (name, index) => ({
+    server: {
+      name, title: `Server ${index}`, description: 'test', version: '1.0.0',
+      remotes: [{ type: 'streamable-http', url: `https://mcp${index}.example.com/mcp` }],
+    },
+    _meta: official,
+  });
+  const market = createOpenMarket(async url => {
+    calls.push(url);
+    const cursor = new URL(url).searchParams.get('cursor');
+    if (!cursor) return response({ servers: [row('acme/one', 0)], metadata: { nextCursor: 'page-2' } });
+    assert.ok(cursor === 'page-2');
+    return response({ servers: Array.from({ length: 30 }, (_, i) => row(`acme/s-${i}`, i + 1)), metadata: {} });
+  });
+  const first = await market.search({ kind: 'mcp', query: 'alpha', page: 1 });
+  assert.equal(calls.length, 2);
+  assert.match(calls[0], /\?limit=100&search=alpha$/);
+  assert.match(calls[1], /[?&]cursor=page-2$/);
+  assert.equal(first.items.length, 24);
+  assert.equal(first.hasMore, true);
+  assert.equal(first.total, 31);
+  const second = await market.search({ kind: 'mcp', query: 'alpha', page: 2 });
+  assert.equal(second.items.length, 7);
+  assert.equal(second.total, 31);
+  assert.equal(second.hasMore, false);
 });
 
 test('Skills.sh detail reads SKILL.md, with frontmatter parsed into a description', async () => {
@@ -181,6 +240,38 @@ test('Homebrew query resolves a formula, caches it and maps public fields', asyn
   assert.equal(detail.version, '1.8.2');
   assert.match(detail.mode, /命令行 · jq/);
   assert.equal(calls, 1);
+});
+
+test('Homebrew hot list exposes more than one page of CLI tools', async () => {
+  const market = createOpenMarket(async url => {
+    const name = decodeURIComponent(url.split('/').pop().replace(/\.json$/, ''));
+    return response({
+      name, desc: `${name} tool`, versions: { stable: '1.0.0' }, executables: [name],
+    });
+  });
+  const first = await market.search({ kind: 'cli', query: '', page: 1 });
+  assert.equal(first.pageSize, 24);
+  assert.equal(first.items.length, 24);
+  assert.equal(first.total, 48);
+  assert.equal(first.hasMore, true);
+  const second = await market.search({ kind: 'cli', query: '', page: 2 });
+  assert.equal(second.items.length, 24);
+  assert.equal(second.hasMore, false);
+  assert.equal(new Set([...first.items, ...second.items].map(item => item.id)).size, 48);
+  assert.equal((await market.search({ kind: 'cli', query: '', page: 3 })).items.length, 0);
+});
+
+test('Homebrew skips a temporarily unavailable formula and explains the partial page', async () => {
+  const market = createOpenMarket(async url => {
+    const name = decodeURIComponent(url.split('/').pop().replace(/\.json$/, ''));
+    if (name === 'git') throw new TypeError('fetch failed');
+    return response({ name, desc: `${name} tool`, versions: { stable: '1.0.0' }, executables: [name] });
+  });
+  const page = await market.search({ kind: 'cli', query: '', page: 1 });
+  assert.equal(page.items.length, 23);
+  assert.equal(page.total, 48);
+  assert.equal(page.hasMore, true);
+  assert.match(page.notice, /1 个 Homebrew 公式暂时不可用/);
 });
 
 test('invalid requests are rejected and upstream errors stay friendly', async () => {

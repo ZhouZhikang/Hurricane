@@ -6,7 +6,7 @@ import type { AppActions } from '../lib/actions';
 import { installSkill, uninstallSkill, uploadSkill } from '../lib/api';
 import { getEffectiveCapabilities } from '../lib/capabilities';
 import { Modal } from './Modal';
-import { useMarket } from './MarketCatalog';
+import { MarketControls, useMarket } from './MarketCatalog';
 import { ScopeBadge } from './ui';
 import './MemberSkills.css';
 
@@ -131,11 +131,10 @@ function SkillSearch({ local, skills, busy, add }: {
         <input aria-label="搜索技能市场" placeholder="搜索 Skills.sh 和本地技能" maxLength={120}
           value={market.search} onChange={event => market.setSearch(event.target.value)} />
       </div>
-      <div className="member-skill-note" role="status">
-        {market.loading ? '正在查询技能市场…' : market.error ? (
-          <>{market.error} <button type="button" className="text-button" onClick={() => market.change(1)}>重试</button></>
-        ) : market.items.length ? '显示本地匹配项和 Skills.sh 前 12 条结果，可输入关键词缩小范围。' : '没有匹配的技能，试试其他关键词。'}
-      </div>
+      <MarketControls market={market} />
+      {!market.loading && !market.error && !market.items.length && (
+        <p className="member-skill-note">没有匹配的技能，试试其他关键词。</p>
+      )}
       <div className="member-skill-list">
         {market.items.map(item => {
           const assigned = skills.find(skill => skill.catalogId === item.id);

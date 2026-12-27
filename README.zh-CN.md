@@ -124,11 +124,11 @@ npm test
 
 「能力市场」实时查询三个公开来源，不需要安装或登录 `atc`：
 
-- **Skill — [Skills.sh](https://skills.sh/)**：公开社区 Skill 目录。支持关键词搜索，留空时展示热门 `agent` Skills，每页 12 条；打开详情会读取该 Skill 的 `SKILL.md` 原文。
-- **MCP — [官方 MCP 注册表](https://registry.modelcontextprotocol.io/)**：只展示 `active` 且 `isLatest` 的远程服务条目。安装的是远程地址引用。
-- **CLI — [Homebrew](https://formulae.brew.sh/)**：默认展示一组高频工程 CLI（git、gh、jq、ripgrep 等），也支持搜索任意公式并查看简介与版本。
+- **Skill — [Skills.sh](https://skills.sh/)**：公开社区 Skill 目录。支持关键词搜索，留空时展示热门 `agent` Skills，每页 24 条，并可持续翻页；打开详情会读取该 Skill 的 `SKILL.md` 原文。
+- **MCP — [官方 MCP 注册表](https://registry.modelcontextprotocol.io/)**：只展示 `active` 且 `isLatest` 的远程服务条目。结果按注册表游标持续翻页，每页 24 条。安装的是远程地址引用。
+- **CLI — [Homebrew](https://formulae.brew.sh/)**：默认展示一组高频工程 CLI（git、gh、jq、ripgrep 等），每页 24 条，也支持搜索任意公式并查看简介与版本。
 
-查询结果只缓存在服务内存中（最近 1200 条，用于分配时按 ID 核验），不写入工作区；服务重启或条目失效后，请刷新目录再分配。查询带超时、短暂重试与错误脱敏。Skills.sh 和 Homebrew 需要能访问外网；失败会显示原因与重试入口。
+查询结果只缓存在服务内存中（最近 1200 条，用于分配时按 ID 核验），不写入工作区；服务重启或条目失效后，请刷新目录再分配。查询带超时、短暂重试与错误脱敏。Skills.sh 和 Homebrew 需要能访问外网；失败会显示原因与重试入口。如果单个 Homebrew 公式暂时超时，页面仍会展示其余结果，并提示稍后刷新，不再让整页失败。
 
 「分配」只记录成员与目录条目的关系，**不等于安装或执行**：不下载或执行 Skill 脚本，不修改本机 MCP 配置，也不运行 `brew install`。任务执行时再由 Hurricane 按需获取 Skill 正文，并只向 Codex 开放已全局添加且本机可用的 MCP / CLI。
 

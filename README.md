@@ -124,11 +124,11 @@ The execution engine is a workspace-level setting: all employees share one prefe
 
 The **Capabilities Market** queries three public sources live and no longer needs Ant ToolCenter or `atc`:
 
-- **Skill — [Skills.sh](https://skills.sh/)**: a public community Skill directory. Keyword search; when the query is empty it shows popular `agent` Skills, 12 per page. Opening a detail view reads the original `SKILL.md`.
-- **MCP — [official MCP Registry](https://registry.modelcontextprotocol.io/)**: only `active` and `isLatest` remote servers are shown. Installation records a reference to the remote address.
-- **CLI — [Homebrew](https://formulae.brew.sh/)**: a curated set of popular engineering CLIs (git, gh, jq, ripgrep, and more), with formula search, descriptions, and versions.
+- **Skill — [Skills.sh](https://skills.sh/)**: a public community Skill directory. Keyword search; when the query is empty it shows popular `agent` Skills, 24 per page, with further pages while the source has results. Opening a detail view reads the original `SKILL.md`.
+- **MCP — [official MCP Registry](https://registry.modelcontextprotocol.io/)**: only `active` and `isLatest` remote servers are shown. Results follow the registry cursor across 24-item pages. Installation records a reference to the remote address.
+- **CLI — [Homebrew](https://formulae.brew.sh/)**: a curated set of popular engineering CLIs (git, gh, jq, ripgrep, and more), 24 per page, with formula search, descriptions, and versions.
 
-Query results are cached only in server memory (up to 1,200 recent entries for validating assignments by ID) and are not written to the workspace. After a restart or entry expiry, refresh the catalog before assigning. Queries have timeouts, short retries, and sanitized errors. Skills.sh and Homebrew require internet access; failures show the reason and a retry button.
+Query results are cached only in server memory (up to 1,200 recent entries for validating assignments by ID) and are not written to the workspace. After a restart or entry expiry, refresh the catalog before assigning. Queries have timeouts, short retries, and sanitized errors. Skills.sh and Homebrew require internet access; failures show the reason and a retry button. If an individual Homebrew formula temporarily times out, the rest of the page is still shown with an inline notice instead of failing the whole page.
 
 **Assigning is a workspace record, not installation or execution**: Hurricane does not download or run Skill scripts, change local MCP configuration, or run `brew install`. At task time it fetches the Skill text as needed and exposes globally installed, locally available MCP/CLI capabilities to Codex only.
 

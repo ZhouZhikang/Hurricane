@@ -13,7 +13,14 @@ export type Kind = keyof Catalogs;
 export const marketSourceNames: Record<Kind, string> = {
   skill: 'Skills.sh', mcp: 'MCP 官方注册表', cli: 'Homebrew',
 };
-type Result<T> = { items: T[]; total: number; pageSize: number };
+type Result<T> = {
+  items: T[];
+  total?: number;
+  page: number;
+  pageSize: number;
+  hasMore: boolean;
+  notice?: string;
+};
 
 export function useMarket<K extends Kind>(kind: K, local: Catalogs[K][] = []) {
   const [search, setQuery] = useState('');
@@ -66,14 +73,16 @@ export function useMarket<K extends Kind>(kind: K, local: Catalogs[K][] = []) {
     kind, search, setSearch, page, change, category, setCategory, items, filtered,
     categories: [...new Set(items.map(item => item.category))],
     total: result?.total, pageSize: result?.pageSize ?? 0, localCount: extras.length,
+    hasMore: result?.hasMore ?? false, notice: result?.notice ?? '',
     loading: !result && !error, error,
   };
 }
 
 export function MarketControls({ market }: { market: ReturnType<typeof useMarket> }) {
-  const { loading, error, total, kind, page, pageSize, change, search, localCount } = market;
-  const paged = kind !== 'skill' && total !== undefined && (total > pageSize || page > 1);
+  const { loading, error, total, kind, page, pageSize, change, search, localCount, hasMore, notice } = market;
+  const paged = hasMore || page > 1;
   const { categories, items, category, setCategory } = market;
+  const totalPages = total !== undefined ? Math.ceil(total / pageSize) : undefined;
   return (
     <>
       <div className="atc-controls">
@@ -82,9 +91,9 @@ export function MarketControls({ market }: { market: ReturnType<typeof useMarket
           {kind === 'cli' && !search.trim() && ' · 热门公式'}
           {loading ? ' · 正在查询…' : error ? <span className="atc-error"> · {error}</span> : (
             <>
-              {' · '}{total?.toLocaleString()} 条结果
-              {kind === 'skill' && total !== undefined && total > pageSize && ` · 仅展示前 ${pageSize} 条，可输入关键词缩小范围`}
-              {paged && ` · 第 ${page} / ${Math.ceil(total / pageSize)} 页`}
+              {total !== undefined ? ` · ${total.toLocaleString()} 条结果` : ' · 可继续翻页'}
+              {total !== undefined && totalPages !== undefined && ` · 第 ${page} / ${Math.max(totalPages, 1)} 页`}
+              {notice && ` · ${notice}`}
             </>
           )}
           {localCount > 0 && ` · 另有 ${localCount} 项本地登记`}
@@ -92,7 +101,7 @@ export function MarketControls({ market }: { market: ReturnType<typeof useMarket
         <div className="atc-buttons">
           {paged && <>
             <button className="btn btn-secondary btn-sm" disabled={page <= 1} onClick={() => change(page - 1)} aria-label="上一页"><ChevronLeft size={14} /></button>
-            <button className="btn btn-secondary btn-sm" disabled={page * pageSize >= total} onClick={() => change(page + 1)} aria-label="下一页"><ChevronRight size={14} /></button>
+            <button className="btn btn-secondary btn-sm" disabled={!hasMore} onClick={() => change(page + 1)} aria-label="下一页"><ChevronRight size={14} /></button>
           </>}
           <button className="btn btn-secondary btn-sm" disabled={loading} onClick={() => change(page)}>
             <RefreshCw size={12} />{error ? '重试' : '刷新'}
