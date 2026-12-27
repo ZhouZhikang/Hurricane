@@ -3,7 +3,16 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "license": "MIT",
   "description": "Hurricane — 一个可本地运行的 AI 公司工作台。",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ZhouZhikang/Hurricane.git"
+  },
+  "homepage": "https://github.com/ZhouZhikang/Hurricane#readme",
+  "bugs": {
+    "url": "https://github.com/ZhouZhikang/Hurricane/issues"
+  },
   "scripts": {
     "dev": "concurrently -k -n api,web -c green,cyan \"node --watch server/index.js --api-only\" \"vite --port 5173\"",
     "dev:api": "node --watch server/index.js --api-only",
