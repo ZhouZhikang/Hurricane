@@ -1,39 +1,39 @@
-# Hurricane · AI 公司工作台
+# Hurricane · AI Company Workbench
 
-[简体中文](README.md) · [English](README.en.md) · [MIT License](LICENSE)
+[English](README.md) · [简体中文](README.zh-CN.md) · [MIT License](LICENSE)
 
-Hurricane 是一个可在本地运行的 AI 公司工作台。它把公司组织做成一棵树：CEO、部门负责人、子部门负责人和 AI 员工都是树上的节点。你给任意一位员工发一条消息，员工可以直接回答，也可以请直属下属协助；任务沿着组织树逐级拆解，执行结果再逐级汇总回来。
+Hurricane is a locally hosted AI company workbench. It represents an organization as a tree of people: a CEO, department leads, sub-department leads, and AI employees. Send a message to any employee and they can either answer directly or ask their direct reports for help. Work is delegated down the tree, executed at each level, and summarized back up.
 
-Hurricane 不做固定的工作流编排。每位员工都有自己的职责、系统提示词、Skill、知识和任务上下文，同时共用工作区的一个全局执行引擎。组织、任务、能力分配与知识保存在本地，并通过 SSE 实时同步到界面。
+Hurricane is not a fixed workflow engine. Every employee has a role, a system prompt, Skills, knowledge, and task context, while the whole workspace shares one global execution engine. Organization, tasks, capability assignments, and knowledge are stored locally and synchronized to the UI over SSE.
 
-## 核心特性
+## Highlights
 
-- **树形组织架构**：从 CEO 到部门、子部门和员工，用可展开的组织树呈现；支持搜索、添加与编辑成员、为任意成员布置任务。
-- **可执行的任务链**：有下属的员工会根据任务自行判断是否委派，只能派给直属下属；收到汇报后再汇总答复。任务中心展示每次委派的链路、负责人、状态和汇报数，以及每个节点的输入与输出。
-- **员工专属系统提示词**：添加或编辑成员时，可以用一段最多 8000 字的多行「职责 / 系统提示词」定义这位员工能做什么、如何工作、交付标准与边界。每次处理任务时都会收到这份指令。
-- **全局执行引擎**：执行引擎是工作区级配置，初始化时检测本机 Agent，之后统一选择「首选 Agent」和「运行模型」。可检测 DeepSeek Harness、Codex、Claude Code、Gemini CLI 和 OpenCode；当前版本可实际执行的是 Codex 与 Claude Code。
-- **能力配置**：Skill 与知识支持全局和个人作用域；MCP 与 CLI 全员共享。组织架构中的成员档案可以直接管理该成员的 Skill、知识并发起对话。
-- **公开能力市场**：能力市场实时查询三个公开来源：Skills.sh（Skill）、官方 MCP 注册表（MCP）、Homebrew（CLI），不再依赖 Ant ToolCenter 或 `atc`。
-- **知识与实时协作**：支持手工知识、Markdown 上传和语雀文档同步；任务执行状态、组织变动和对话通过 SSE 实时推送。
-- **本地优先**：数据以 JSON 保存在本机，界面跟随系统浅色 / 深色外观；任务由本机登录的 Agent CLI 执行，不保存账号密钥。
+- **Tree-shaped organization** — Expandable org tree from the CEO through departments and employees, with search, add/edit, and task assignment for any member.
+- **Traceable task chains** — Employees with reports decide whether to delegate and may delegate only to their direct reports. The task center shows every assignment, owner, status, and report count, plus the input and output of each node.
+- **Employee-specific system prompts** — A multi-line "Responsibilities / System prompt" field (up to 8,000 characters) defines what a member can do, how they work, and their delivery standards and boundaries. It is provided on every task.
+- **One global execution engine** — The engine is a workspace-level setting. Hurricane detects local agents at initialization; choose one "Preferred Agent" and "Model" for the whole workspace. DeepSeek Harness, Codex, Claude Code, Gemini CLI, and OpenCode can be detected; Codex and Claude Code can execute tasks in this version.
+- **Capability configuration** — Skills and knowledge can be global or personal. MCP and CLI are shared by everyone. A member profile in the org chart links directly to that member's Skills, knowledge, and task composer.
+- **Public capability markets** — Live queries against Skills.sh for Skills, the official MCP Registry for MCP servers, and Homebrew for CLIs. Ant ToolCenter and `atc` are no longer required.
+- **Knowledge and live collaboration** — Manual notes, Markdown uploads, and Yuque document sync. Task progress, organization changes, and conversations are streamed over SSE.
+- **Local-first** — Data lives in a local JSON file; the UI follows the system light/dark appearance; tasks run through locally authenticated Agent CLIs, without storing account keys in Hurricane.
 
-## 界面预览
+## Screenshots
 
-| 初始工作区 | 组织架构 |
+| Initial workspace | Organization |
 | --- | --- |
-| ![初始工作区总览](docs/screenshots/first-run-overview.png) | ![组织架构](docs/screenshots/first-run-org.png) |
+| ![Initial workspace overview](docs/screenshots/first-run-overview.png) | ![Organization chart](docs/screenshots/first-run-org.png) |
 
-| 任务中心 | 能力市场 |
+| Task center | Capability markets |
 | --- | --- |
-| ![任务中心](docs/screenshots/first-run-tasks.png) | ![能力市场](docs/screenshots/first-run-markets.png) |
+| ![Task center](docs/screenshots/first-run-tasks.png) | ![Capability markets](docs/screenshots/first-run-markets.png) |
 
-| 执行引擎 | 知识库 |
+| Execution engines | Knowledge base |
 | --- | --- |
-| ![执行引擎](docs/screenshots/first-run-engines.png) | ![知识库](docs/screenshots/first-run-knowledge.png) |
+| ![Execution engines](docs/screenshots/first-run-engines.png) | ![Knowledge base](docs/screenshots/first-run-knowledge.png) |
 
-## 快速开始
+## Quick start
 
-需要 Node.js 22+ 与 npm。
+Requires Node.js 22+ and npm.
 
 ```bash
 git clone https://github.com/ZhouZhikang/Hurricane.git
@@ -42,197 +42,197 @@ npm ci
 npm run dev
 ```
 
-- 前端：http://127.0.0.1:5173
-- API：http://127.0.0.1:8787
-- 数据文件：`data/company.json`，可用 `HURRICANE_DATA_FILE` 指定
+- Frontend: http://127.0.0.1:5173
+- API: http://127.0.0.1:8787
+- Data file: `data/company.json` (override with `HURRICANE_DATA_FILE`)
 
-生产构建：
+Production build:
 
 ```bash
 npm run build
 npm start
 ```
 
-生产模式下，Express 在 http://127.0.0.1:8787 同时提供 API 和 `dist/` 前端。
-服务只监听本机 `127.0.0.1`，不暴露外部网络入口。
+In production, Express serves both the API and the built `dist/` frontend at http://127.0.0.1:8787.
+The server only listens on the local `127.0.0.1` interface and does not expose external network entry points.
 
-要在工作区里实际执行任务，需要在运行服务的机器上安装并登录 **Codex** 或 **Claude Code**。只想查看界面、搭建组织不需要登录。进入「执行引擎」可以查看检测结果、选择全局引擎与模型；模型配额由本机 Agent 的账号决定。
+To execute real tasks, install and sign in to **Codex** or **Claude Code** on the machine running the server. You do not need to sign in just to explore the UI or build an organization. Open **Execution Engine** to inspect detection and choose the global engine and model; quota is provided by the local Agent account.
 
-运行测试：
+Run tests:
 
 ```bash
 npm test
 ```
 
-## 初始状态（schema 7）
+## Initial state (schema 7)
 
-- 公司名为「未命名公司」，只有一位占位 CEO「待任命的 CEO」，职位「首席执行官」，负责范围「全公司」。
-- **0** 个部门、子部门、员工、目标 / 任务、动态、已安装 Skill、MCP、CLI 或知识。目录和市场也不预置演示数据。
-- 公司名称与标语在「公司总览」右上角的 **「公司信息」** 按钮中修改，也可调用 `PATCH /api/company`。
-- 「布置任务」可以从任意成员开始；初始 CEO 没有下属时也会直接回答。
-- 首次打开市场或目录页面时才会查询公开来源。
-- 重置工作区会清空成员、任务、Skill、MCP、CLI、知识和对话，恢复上述初始状态；也可调用 `POST /api/reset`。API 服务重启时，未完成任务会被标记为失败并提示重新发起。
-- 数据迁移会先在原数据文件旁生成带时间戳的备份。schema 6 → 7 会移除旧 Ant ToolCenter 的市场、目录与分配记录，更早的 schema 也会移除示例市场；成员、任务和知识尽量保留。
+- The company is called "未命名公司" and has one placeholder CEO, "待任命的 CEO", with the title "首席执行官" and responsibility for "全公司".
+- **0** departments, sub-departments, employees, goals/tasks, events, installed Skills, MCP servers, CLIs, or knowledge entries. No demo data is seeded in catalogs or markets either.
+- Change the company name and tagline from the **Company info** button at the top right of the Overview page, or call `PATCH /api/company`.
+- **Assign task** works from any member; the initial CEO can also answer directly without reports.
+- Public sources are queried only when you first open a market or catalog page.
+- Resetting the workspace clears members, tasks, Skills, MCP servers, CLIs, knowledge, and conversations, returning to the initial state above. You can also call `POST /api/reset`. In-progress tasks are marked as failed when the API restarts and can be resent.
+- A migration creates a timestamped backup beside the data file. Schema 6 → 7 removes the old Ant ToolCenter markets, catalogs, and assignments; older schemas also drop sample markets. Members, tasks, and knowledge are preserved where possible.
 
-## 工作方式
+## How it works
 
-### 组织与成员
+### Organization
 
-- 组织树支持展开 / 收起、搜索、添加 / 编辑成员和查看成员档案。
-- CEO 负责全公司；负责人管理自己的部门或子部门；没有下属的员工不负责部门。CEO 的直属员工是一级部门负责人，部门内的负责人是子部门负责人。
-- 添加员工时只需填写姓名和职位。首次为普通员工添加下属时，需要先填写该员工负责的部门；新员工自动归属直属上级负责的部门。
-- 在成员档案中点击 **「编辑资料」** 可维护员工专属的 **「职责 / 系统提示词」**。这是最多 8000 字的多行文本，用来定义该成员能做什么、工作方式、交付标准和边界。员工处理任务与汇总时会收到这份说明；组织树和档案中只显示摘要。
-- 成员在拆解、执行或汇总任务时显示「忙碌」，其余时间显示「空闲」。
+- The org tree supports expand/collapse, search, adding and editing members, and viewing member profiles.
+- The CEO is responsible for the whole company; leads manage their department or sub-department; employees without reports have no department responsibility. The CEO's direct reports are first-level department leads; their reports are sub-department leads.
+- When adding an employee you only need a name and title. The first time a regular employee gets a report, you must give that employee a department; new employees are placed under their manager's department.
+- Use **Edit profile** in a member profile to maintain the employee's **Responsibilities / System prompt**. This is a multi-line field of up to 8,000 characters defining what the member can do, how they work, and their delivery standards and boundaries. It is supplied when they work on or summarize tasks; the tree and profile show a preview only.
+- Members show "Busy" while planning, executing, or summarizing tasks, and "Idle" otherwise.
 
-### 能力与分配
+### Capabilities and assignments
 
-| 能力 | 作用域 | 来源与管理 |
+| Capability | Scope | Source / management |
 | --- | --- | --- |
-| **Skill** | 全局或个人 | 从 Skills.sh 查询，上传 Markdown，或使用本地目录。全局 Skill 全员可用，个人 Skill 只对指定成员生效。 |
-| **MCP** | 全局 | 从官方 MCP 注册表查询；在 MCP 页添加或移除，全员共享。 |
-| **CLI** | 全局 | 从 Homebrew 查询高频工程 CLI，或手动登记。全员共享。 |
-| **知识** | 全局或个人 | 手工输入、上传 Markdown，或同步语雀文档。全局知识全员可见，个人知识只对指定成员生效。 |
+| **Skill** | Global or personal | Search Skills.sh, upload Markdown, or use a local catalog entry. Global Skills are available to everyone; personal Skills only to the selected member. |
+| **MCP** | Global | Query the official MCP Registry; add or remove on the MCP page. Shared by everyone. |
+| **CLI** | Global | Query popular engineering CLIs from Homebrew, or register one manually. Shared by everyone. |
+| **Knowledge** | Global or personal | Write a note, upload Markdown, or sync a Yuque document. Global knowledge is visible to everyone; personal knowledge only to the selected member. |
 
-- 在组织架构中选中成员，右侧「能力配置」提供该成员的 **Skill / 知识** 入口；也可以在对应页面统一管理。个人 Skill、知识分配与删除不会影响其他成员。
-- MCP 和 CLI 按工作区全局生效；成员档案不提供个人 MCP / CLI 分配。
-- 上传的 Skill 原文存在工作区，单文件最大 256 KB；Skills.sh 的 Skill 只读取文本，不执行其中脚本，也不改变本机环境。
-- 任务执行时，系统会把适用 Skill 的说明（总量 48000 字符、单项最多 16000 字符）、最近 10 条知识（每条最多 6000 字符）和当前任务上下文交给模型。未全局添加或未匹配到本机配置的能力不会注入。
-- 「已配置」视图可以查看全局和个人 Skill 并移除个人分配；移除分配后上传的 Skill 仍可从目录复用。
+- Select a member in the org chart; the **Capabilities** panel on the right links to that member's **Skill / Knowledge** settings. They can also be managed from the dedicated pages. Personal Skill and knowledge assignments are independent per member.
+- MCP and CLI are workspace-wide; member profiles do not offer personal MCP/CLI assignments.
+- Uploaded Skill text is stored in the workspace (one file up to 256 KB). Skills.sh Skill text is read without executing embedded scripts or changing the local environment.
+- During a task, Hurricane passes relevant Skill instructions (up to 48,000 characters total, 16,000 per Skill), the 10 most recent knowledge entries (up to 6,000 characters each), and current task context to the model. Capabilities that are not globally installed or not available locally are not injected.
+- The **Configured** view lists global and personal Skills and lets you remove personal assignments. Removing an assignment keeps an uploaded Skill available in the catalog.
 
-### 任务、委派与汇报
+### Tasks, delegation, and reporting
 
-- 点击 **「布置任务」**，选择任意成员并直接输入消息；也可以从组织架构的成员档案进入。Enter 发送，Shift + Enter 换行。
-- 发送消息后会创建一条任务并打开对话。同一对话只保留一个根任务，后续消息追加到同一个任务中；对话中支持追问与查看协作进度。关闭弹窗后任务继续在后台执行，可以从「任务中心」重新打开。
-- 模型最多携带本次对话最近 6 轮已完成问答，每条问题 / 回答各取前 4000 字符。任务和子任务沿用发送时选择的全局引擎与模型。
-- **自动委派**：有下属的员工会在规划阶段收到其直属下属的姓名、职位、职责和可用 Skill 名称，可以决定是否需要协助以及请谁协助。系统只允许把任务派给直属下属，并校验目标任务和子任务内容。
-- **执行链路**：任务中心左栏列出所有任务（运行中优先）以及运行中任务数和正在做事的成员数；中间是执行链路树，显示谁把哪项任务交给了谁、每个节点的状态和汇报数；右侧显示所选节点的 **输入信息**、**输出信息**、上级链路和收到的下属汇报。详情区顶部的链路条可以回看祖先节点。
-- 子任务直接继承上级指派的说明作为自己的输入；负责人编写子任务时应把必要背景写进去。收到下属汇报后，负责人会再发起一次汇总请求，形成对上一层的答复。
-- 最多同时运行 4 个主任务，同一对话一次处理一条消息。任务失败或中断会在任务中心显示原因。
+- Click **Assign task**, choose any member, and type a message. Enter sends; Shift + Enter adds a newline. You can also start from an org chart member profile.
+- Sending a message creates a task and opens a conversation. A conversation has one root task; follow-up messages append to it. You can ask follow-up questions and watch collaboration progress. Closing the dialog does not stop the task; reopen it from the task center.
+- The model receives up to the last 6 completed question/answer turns in the conversation, with 4,000 characters per question or answer. Tasks and subtasks use the global engine and model selected when the message was sent.
+- **Automatic delegation** — An employee with reports receives the names, titles, responsibilities, and available Skill names of their direct reports during planning, and may decide whether and whom to ask for help. The system only allows delegation to direct reports and validates the target and task text.
+- **Execution chain** — The task center's left column lists all tasks (running first), the number of active tasks, and the number of members currently working. The center shows an execution tree: who assigned which task to whom, each node's status, and its report count. The right panel shows the selected node's **input**, **output**, ancestor chain, and the reports received from direct reports. A chain bar at the top of the detail area lets you jump back to ancestor nodes.
+- A subtask's assigned instruction becomes that member's input; the delegating manager should include any necessary background in it. After receiving reports, the manager makes another model call to synthesize the answer for the level above.
+- At most 4 root tasks run at once; one conversation processes one message at a time. Failures or interruptions show their reason in the task center.
 
-### 全局执行引擎
+### Global execution engine
 
-执行引擎是工作区级配置，所有员工共用同一个「首选 Agent」和「运行模型」。
+The execution engine is a workspace-level setting: all employees share one preferred Agent and one model.
 
-- 启动服务、进入「执行引擎」、点击「重新检测」或切换首选时，服务端会检查 `PATH`、常用安装目录、NVM 版本目录，以及 macOS 应用包内置的 CLI（例如 DeepSeek Harness 应用内置的 `dsh`）。
-- 可检测：**DeepSeek Harness、Codex、Claude Code、Gemini CLI、OpenCode**。当前版本可以实际调用的引擎是 **Codex** 和 **Claude Code**；其余引擎仅显示检测结果，留作后续扩展。
-- **Codex**：可以调用工作区中全局安装的 MCP 和 CLI。任务在临时目录中运行，只注入工作区里已添加且与本机配置匹配的能力。
-- **Claude Code**：以纯文本方式运行，不启用本机工具，因此不会实际调用 MCP 或 CLI；仍会收到员工提示词、Skill 与知识上下文。
-- 重置后优先选择检测通过的 Codex，其次 Claude Code；没有可用项时显示「未检测到」，不覆盖已有偏好。Claude Code 提供 sonnet、opus、haiku，Codex 展示本机配置中可见的模型。
-- 「手动登记」只保存配置，不执行表单中的命令、也不请求其 API；扫描信息只存在内存中。修改启动环境的 `PATH` 后请从新终端重启服务。
+- At startup, when opening **Execution Engine**, when clicking **Detect again**, or when changing the preferred engine, the server checks `PATH`, common install locations, NVM version directories, and CLIs bundled inside macOS applications (for example `dsh` inside DeepSeek Harness).
+- Detectable agents are **DeepSeek Harness, Codex, Claude Code, Gemini CLI, and OpenCode**. In this version, **Codex** and **Claude Code** can actually execute tasks; the others are detected only and leave room for future extension.
+- **Codex** can use MCP servers and CLIs installed globally in the workspace. Tasks run in a temporary directory, with only the workspace capabilities that are installed and available locally injected.
+- **Claude Code** runs in plain-text mode with local tools disabled, so it does not call MCP or CLI. It still receives the employee prompt, Skills, and knowledge context.
+- After a reset, Hurricane prefers a detected Codex, then Claude Code; if none is available it shows "Not detected" without overwriting the saved preference. Claude Code offers sonnet, opus, and haiku; Codex lists models visible in the local configuration.
+- **Manual registration** only stores configuration; it neither executes the command in the form nor requests its API. Detection information lives only in memory. After changing the launching environment's `PATH`, restart the server from a new terminal.
 
-### 公开能力市场
+### Public capability markets
 
-「能力市场」实时查询三个公开来源，不需要安装或登录 `atc`：
+The **Capabilities Market** queries three public sources live and no longer needs Ant ToolCenter or `atc`:
 
-- **Skill — [Skills.sh](https://skills.sh/)**：公开社区 Skill 目录。支持关键词搜索，留空时展示热门 `agent` Skills，每页 12 条；打开详情会读取该 Skill 的 `SKILL.md` 原文。
-- **MCP — [官方 MCP 注册表](https://registry.modelcontextprotocol.io/)**：只展示 `active` 且 `isLatest` 的远程服务条目。安装的是远程地址引用。
-- **CLI — [Homebrew](https://formulae.brew.sh/)**：默认展示一组高频工程 CLI（git、gh、jq、ripgrep 等），也支持搜索任意公式并查看简介与版本。
+- **Skill — [Skills.sh](https://skills.sh/)**: a public community Skill directory. Keyword search; when the query is empty it shows popular `agent` Skills, 12 per page. Opening a detail view reads the original `SKILL.md`.
+- **MCP — [official MCP Registry](https://registry.modelcontextprotocol.io/)**: only `active` and `isLatest` remote servers are shown. Installation records a reference to the remote address.
+- **CLI — [Homebrew](https://formulae.brew.sh/)**: a curated set of popular engineering CLIs (git, gh, jq, ripgrep, and more), with formula search, descriptions, and versions.
 
-查询结果只缓存在服务内存中（最近 1200 条，用于分配时按 ID 核验），不写入工作区；服务重启或条目失效后，请刷新目录再分配。查询带超时、短暂重试与错误脱敏。Skills.sh 和 Homebrew 需要能访问外网；失败会显示原因与重试入口。
+Query results are cached only in server memory (up to 1,200 recent entries for validating assignments by ID) and are not written to the workspace. After a restart or entry expiry, refresh the catalog before assigning. Queries have timeouts, short retries, and sanitized errors. Skills.sh and Homebrew require internet access; failures show the reason and a retry button.
 
-「分配」只记录成员与目录条目的关系，**不等于安装或执行**：不下载或执行 Skill 脚本，不修改本机 MCP 配置，也不运行 `brew install`。任务执行时再由 Hurricane 按需获取 Skill 正文，并只向 Codex 开放已全局添加且本机可用的 MCP / CLI。
+**Assigning is a workspace record, not installation or execution**: Hurricane does not download or run Skill scripts, change local MCP configuration, or run `brew install`. At task time it fetches the Skill text as needed and exposes globally installed, locally available MCP/CLI capabilities to Codex only.
 
-「登记其他市场」只是本地书签，仅保存地址，不读取远程目录。
+Registering an "other market" is a local bookmark: only the URL is stored, and no remote catalog is read.
 
-### 知识库
+### Knowledge base
 
-- 支持全局和个人知识，包含新建、阅读、搜索与删除。
-- 手工知识支持直接上传 Markdown；语雀知识支持按地址同步文档，公开文档可直接读取，私有文档使用一次性 Token。
-- 知识在任务中按所有权提供给员工；全局知识全员可用，个人知识只对指定成员生效。
+- Global and personal knowledge with create, read, search, and delete.
+- Manual notes support Markdown uploads; Yuque sources can be synced by URL. Public documents can be read directly; private documents use a one-time token.
+- Knowledge is provided to employees according to ownership: global knowledge to everyone, personal knowledge only to its member.
 
-### 本地数据与实时同步
+### Local data and live sync
 
-- 状态保存在 `data/company.json`，采用原子写入；文件损坏时会先备份。
-- `/api/stream` 通过 SSE 推送状态与任务快照，前端实时更新任务进度、组织变化与对话。
-- 界面跟随系统的浅色 / 深色外观，字体资源随项目本地打包，不依赖 CDN。
+- State lives in `data/company.json` with atomic writes; corrupted files are backed up first.
+- `/api/stream` pushes full state and task snapshots over SSE, so task progress, organization changes, and conversations update live.
+- The UI supports the system light/dark appearance and uses local fonts without relying on a CDN.
 
-## 扩展点
+## Extension points
 
-### 1. 执行引擎
+### 1. Execution engines
 
-`server/local-agents.js` 管理支持的命令、检测规则和模型列表；`server/adapters/agent.js` 负责模型调用。`server/agent-tasks.js` 组装员工上下文、校验委派对象并汇总下属结果。若要接入新的可执行 Agent，需要扩展这两处的检测、调用参数和上下文处理。
+`server/local-agents.js` defines supported commands, detection rules, and model lists; `server/adapters/agent.js` performs the calls. `server/agent-tasks.js` assembles employee context, validates delegation, and summarizes reports. Supporting a new executable Agent requires extending detection, invocation arguments, and context handling in those places.
 
-### 2. 能力市场
+### 2. Capability markets
 
-`server/adapters/marketplace.js` 用 `fetch` 查询公开目录：
+`server/adapters/marketplace.js` queries public catalogs with `fetch`:
 
-- Skills.sh：`https://skills.sh/api/search` 与 `/api/download/...`
-- 官方 MCP 注册表：`https://registry.modelcontextprotocol.io/v0/servers`
-- Homebrew：`https://formulae.brew.sh/api/formula/...`
+- Skills.sh: `https://skills.sh/api/search` and `/api/download/...`
+- Official MCP Registry: `https://registry.modelcontextprotocol.io/v0/servers`
+- Homebrew: `https://formulae.brew.sh/api/formula/...`
 
-查询结果会转换成统一的目录字段。要添加新的市场来源，需要在该适配器中新增数据源及字段转换。
+Results are normalized to a shared catalog shape. Adding another source means adding a source adapter and its field mapping here.
 
-### 3. 登记新的 CLI
+### 3. Registering a new CLI
 
-在 CLI 页点击「新增 CLI」，或调用 `POST /api/cli/catalog`：
+Click **New CLI** on the CLI page or call `POST /api/cli/catalog`:
 
 ```json
-{ "name": "ffmpeg", "command": "ffmpeg -i", "category": "媒体", "description": "处理音视频文件" }
+{ "name": "ffmpeg", "command": "ffmpeg -i", "category": "Media", "description": "Process audio and video files" }
 ```
 
-登记后 CLI 会出现在目录中，并对全员生效。任务需要时，模型可以调用本机 `PATH` 中已登记的 CLI；找不到可执行文件时会返回不可用，不能假称调用成功。
+The CLI appears in the catalog and is available to everyone. During tasks, a model may invoke registered CLIs found on the local `PATH`; if the executable is missing, Hurricane reports it as unavailable rather than pretending the call succeeded.
 
-## 主要接口
+## Main API
 
-| 方法 | 路径 | 用途 |
+| Method | Path | Purpose |
 | --- | --- | --- |
-| GET | `/api/bootstrap` | 全量状态（schema 7） |
-| GET | `/api/stream` | SSE 实时状态 / 任务快照 |
-| POST | `/api/marketplaces/search` | 查询公开目录，示例 `{"kind":"mcp","query":"github","page":1}`，`kind` 可选 `mcp`、`skill`、`cli` |
-| POST | `/api/marketplaces/detail` | 按 `{ kind, catalogId }` 查询详情 |
-| POST | `/api/reset` | 重置到干净工作区 |
-| POST | `/api/nodes` | 添加成员 |
-| PATCH | `/api/nodes/:id` | 编辑成员与职责 / 提示词 |
-| PATCH | `/api/company` | 修改公司名称与标语 |
-| POST | `/api/tasks` | 发送 `{ message, nodeId?, threadId? }`；缺省负责人为 CEO，`threadId` 可继续该员工的对话上下文 |
-| POST | `/api/engine/detect` | 重新检测本机 Agent，返回工作区状态 |
-| POST | `/api/engine` | 保存全局首选 Agent 和运行模型 `{ providerId, model? }` |
-| POST | `/api/providers` | 接入 / 配置手动登记的引擎模板 |
-| POST | `/api/skills/install` | 全局或个人分配 Skill |
-| POST | `/api/skills/upload` | 上传并分配 Skill，传入 `{ nodeId, filename, content, name? }` |
-| POST | `/api/knowledge` | 新增手工知识或语雀知识 |
-| POST | `/api/knowledge/:id/sync` | 重新同步语雀知识 |
-| POST | `/api/mcp/install` · `/api/cli/install` | 传入 `{ catalogId }`，为全员添加 MCP 或 CLI |
-| POST | `/api/cli/catalog` | 登记自定义 CLI |
+| GET | `/api/bootstrap` | Full state (schema 7) |
+| GET | `/api/stream` | SSE state and task snapshots |
+| POST | `/api/marketplaces/search` | Query public catalogs, e.g. `{"kind":"mcp","query":"github","page":1}`; `kind` is `mcp`, `skill`, or `cli` |
+| POST | `/api/marketplaces/detail` | Fetch detail by `{ kind, catalogId }` |
+| POST | `/api/reset` | Reset to a clean workspace |
+| POST | `/api/nodes` | Add a member |
+| PATCH | `/api/nodes/:id` | Edit a member and their responsibilities / prompt |
+| PATCH | `/api/company` | Update company name and tagline |
+| POST | `/api/tasks` | Send `{ message, nodeId?, threadId? }`; defaults to the CEO, and `threadId` continues that employee's conversation |
+| POST | `/api/engine/detect` | Re-scan local Agents and return workspace state |
+| POST | `/api/engine` | Save the global preferred Agent and model, `{ providerId, model? }` |
+| POST | `/api/providers` | Register or configure a manual engine template |
+| POST | `/api/skills/install` | Assign a Skill globally or personally |
+| POST | `/api/skills/upload` | Upload and assign a Skill, `{ nodeId, filename, content, name? }` |
+| POST | `/api/knowledge` | Add a manual or Yuque knowledge entry |
+| POST | `/api/knowledge/:id/sync` | Re-sync a Yuque document |
+| POST | `/api/mcp/install` · `/api/cli/install` | Add an MCP server or CLI for everyone, `{ catalogId }` |
+| POST | `/api/cli/catalog` | Register a custom CLI |
 
-其余接口（成员删除、知识、市场、卸载等）见 `server/index.js`。
+See `server/index.js` for the remaining endpoints (member removal, knowledge, markets, uninstall, and so on).
 
-## 项目结构
+## Project structure
 
 ```text
 hurricane/
 ├─ server/
-│  ├─ index.js             Express API、SSE、静态托管
-│  ├─ local-agents.js      本机 Agent 检测、版本校验、首选项解析
-│  ├─ orchestrator.js      任务记录、状态、thread 与中断恢复
-│  ├─ agent-tasks.js       员工提示词、上下文、按需委派与结果汇总
-│  ├─ capabilities.js      全局能力汇总与安装记录
-│  ├─ seed.js              干净初始化（schema 7）、迁移与目录预设
-│  ├─ store.js             本地 JSON 持久化（原子写入 + 损坏备份）
+│  ├─ index.js             Express API, SSE, static hosting
+│  ├─ local-agents.js      Local Agent detection, version checks, preference resolution
+│  ├─ orchestrator.js      Tasks, status, threads, interruption recovery
+│  ├─ agent-tasks.js       Employee prompts, context, delegation, summaries
+│  ├─ capabilities.js      Effective global capabilities and assignments
+│  ├─ seed.js              Clean initialization (schema 7), migrations, catalog presets
+│  ├─ store.js             Local JSON persistence (atomic writes, corrupt-file backup)
 │  └─ adapters/
-│     ├─ agent.js          模型调用与 Skill 文档
+│     ├─ agent.js          Model calls and Skill documents
 │     ├─ marketplace.js    Skills.sh / MCP Registry / Homebrew
-│     └─ yuque.js          语雀文档同步
+│     └─ yuque.js          Yuque document sync
 ├─ src/
-│  ├─ App.tsx              哈希路由、侧边栏、SSE 与全局状态
-│  ├─ pages/               总览、组织、任务、Skill、MCP、CLI、知识、引擎、市场
-│  ├─ components/          Modal、GoalComposer、OrgTree、EventFeed 等
-│  ├─ lib/                 API 封装、格式化、组织树索引、能力计算
-│  ├─ styles.css           基础布局与组件样式
-│  ├─ terminal.css         工作台与深色主题
-│  ├─ light.css            系统浅色外观
-│  └─ workbench.css        新版工作台布局
-└─ data/company.json       运行期数据
+│  ├─ App.tsx              Hash routing, sidebar, SSE, global state
+│  ├─ pages/               Overview, org, tasks, Skill, MCP, CLI, knowledge, engines, markets
+│  ├─ components/          Modal, GoalComposer, OrgTree, EventFeed, and other UI
+│  ├─ lib/                 API wrapper, formatting, org index, capability calculations
+│  ├─ styles.css           Base layout and components
+│  ├─ terminal.css         Workbench and dark theme
+│  ├─ light.css            System light appearance
+│  └─ workbench.css        New workbench layout
+└─ data/company.json       Runtime data
 ```
 
-## 验证
+## Validation
 
-- `npm test` 使用独立测试数据，覆盖引擎检测、本地 Agent、目录转换、市场查询与安装、组织与迁移、员工回答、委派校验、汇总、追问和语雀同步等。
-- `npm run build` 执行 TypeScript 检查和 Vite 生产构建。
-- 测试实际模型时，建议使用独立的 `HURRICANE_DATA_FILE` 与端口，避免修改正在使用的工作区。
+- `npm test` uses isolated test data and covers engine detection, local Agents, catalog mapping, market queries and installs, organization and migrations, direct employee answers, delegation validation, summaries, follow-ups, and Yuque sync.
+- `npm run build` runs the TypeScript check and Vite production build.
+- When testing real models, use a separate `HURRICANE_DATA_FILE` and port so you do not modify the workspace in use.
 
-## 许可证
+## License
 
-本项目以 **MIT** 许可证开源，详见 [LICENSE](LICENSE)。
+Hurricane is released under the **MIT License**. See [LICENSE](LICENSE).
 
 Copyright (c) 2026 Hurricane contributors.
