@@ -1,9 +1,9 @@
-import { useState, type CSSProperties, type FormEvent } from 'react';
-import { Cable, CircleCheck, CircleDashed, Cpu, Pencil, Plus, Terminal } from 'lucide-react';
+import { useCallback, useEffect, useState, type CSSProperties, type FormEvent } from 'react';
+import { CircleCheck, Pencil, Plus, RefreshCw, Terminal } from 'lucide-react';
 import type { AppState, Provider } from '../types';
 import type { AppActions } from '../lib/actions';
 import { Modal } from '../components/Modal';
-import { createProvider, patchProvider, setGlobalEngine } from '../lib/api';
+import { createProvider, detectLocalAgents, patchProvider, setGlobalEngine } from '../lib/api';
 
 interface PageProps {
   state: AppState;
@@ -13,17 +13,40 @@ interface PageProps {
 export function EnginesPage({ state, actions }: PageProps) {
   const [editingProvider, setEditingProvider] = useState<Provider | 'new' | null>(null);
   const [switching, setSwitching] = useState<string | null>(null);
-  const currentProvider = state.providers.find((provider) => provider.id === state.company.defaultProviderId);
-  const configuredCount = state.providers.filter((provider) => provider.configured).length;
+  const [scanning, setScanning] = useState(false);
+  const [scanError, setScanError] = useState('');
+  const { updateState } = actions;
+  const { agentScan } = state;
+  const installed = state.providers.filter(
+    (p): p is Provider & { installation: NonNullable<Provider['installation']> } => Boolean(p.installation),
+  );
+  const manual = state.providers.filter(p => !p.installation);
+  const currentProvider = installed.find(p => p.id === state.company.defaultProviderId);
 
-  const switchEngine = async (providerId: string) => {
-    if (providerId === state.company.defaultProviderId) return;
+  const refresh = useCallback(async () => {
+    setScanning(true);
+    setScanError('');
+    try {
+      updateState(await detectLocalAgents());
+    } catch (error) {
+      setScanError(error instanceof Error ? error.message : '本机检测失败');
+    } finally {
+      setScanning(false);
+    }
+  }, [updateState]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(refresh, 0);
+    return () => window.clearTimeout(timer);
+  }, [refresh]);
+
+  const switchEngine = async (providerId: string, model?: string) => {
     setSwitching(providerId);
     try {
-      const nextState = await setGlobalEngine(providerId);
+      const nextState = await setGlobalEngine(providerId, model);
       actions.updateState(nextState);
       const nextProvider = nextState.providers.find((provider) => provider.id === providerId);
-      actions.toast(`全局执行引擎已切换为 ${nextProvider?.name ?? '新引擎'}`);
+      actions.toast(model ? `运行模型已切换为 ${model}` : `首选 Agent 已切换为 ${nextProvider?.name ?? '新引擎'}`);
     } catch (error) {
       actions.toast(error instanceof Error ? error.message : '切换执行引擎失败', 'error');
     } finally {
@@ -36,143 +59,128 @@ export function EnginesPage({ state, actions }: PageProps) {
       <header className="page-head">
         <div>
           <h1 className="page-title">执行引擎</h1>
-          <p className="page-sub">全公司共用一个执行引擎；成员的任务都由它承接。</p>
+          <p className="page-sub">请先在服务所在机器登录 Agent。发送消息会使用该账号的模型额度。</p>
         </div>
         <div className="page-head-actions">
-          <button type="button" className="btn btn-primary" onClick={() => setEditingProvider('new')}>
-            <Plus size={16} />
-            接入新引擎
+          <button type="button" className="btn btn-secondary" onClick={() => setEditingProvider('new')}>
+            <Plus size={15} /> 手动登记
+          </button>
+          <button type="button" className="btn btn-primary" disabled={scanning || !!switching} onClick={refresh}>
+            <RefreshCw size={14} /> {scanning ? '正在检测…' : '重新检测'}
           </button>
         </div>
       </header>
 
-      <section className="card engine-current" aria-label="当前全局执行引擎">
+      {scanError && <p className="form-error" role="alert">{scanError}，当前保留上次检测结果。</p>}
+      <section className="card engine-current" aria-label="首选 Agent">
         <div className="engine-current-mark" style={{ '--engine-accent': currentProvider?.accent } as CSSProperties}>
-          {currentProvider?.mark ?? 'E'}
+          {currentProvider?.mark ?? <Terminal size={22} />}
         </div>
         <div className="engine-current-main">
-          <span className="eyebrow">全局执行引擎</span>
-          <h2>{currentProvider?.name ?? '尚未配置'}</h2>
-          <p>{currentProvider?.description ?? '请在下方的引擎列表中选择一个执行引擎。'}</p>
-          <div className="engine-current-specs">
-            <span>模型 <strong>{currentProvider?.model ?? '—'}</strong></span>
-            <span>接入方式 <strong>{currentProvider?.transport === 'api' ? '接口' : '命令行'}</strong></span>
-            <span>状态 <strong>{currentProvider?.configured ? '已接入' : '未接入'}</strong></span>
-          </div>
+          <span className="eyebrow">工作区首选 Agent</span>
+          <h2>{currentProvider?.name ?? '未检测到本地 Agent'}</h2>
+          {currentProvider?.installation ? (
+            <div className="engine-current-specs">
+              <span>版本 <strong>{currentProvider.installation.version}</strong></span>
+              <span>命令 <strong>{currentProvider.command}</strong></span>
+            </div>
+          ) : (
+            <p>请检查 Agent 是否安装，以及启动 Hurricane 的终端能否找到它的命令。</p>
+          )}
         </div>
         <div className="engine-current-side">
-          <span className="runtime-pill"><span className="live-dot" /> 全局生效</span>
-          <small>当前为本地模拟执行，不调用外部模型，也不保存密钥。</small>
-          {currentProvider ? (
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => setEditingProvider(currentProvider)}
-            >
-              <Pencil size={13} />
-              配置
-            </button>
-          ) : null}
+          <label htmlFor="runtime-model">运行模型</label>
+          <select id="runtime-model" className="select" value={currentProvider?.model ?? ''}
+            disabled={scanning || !!switching || !currentProvider?.models?.length}
+            onChange={event => currentProvider && void switchEngine(currentProvider.id, event.target.value)}>
+            {!currentProvider?.model && <option value="" disabled>{currentProvider ? 'Agent 默认模型' : '暂无可用引擎'}</option>}
+            {currentProvider?.models?.map(model => <option key={model} value={model}>{model}</option>)}
+          </select>
+          <small>{switching ? '正在保存…' : '应用于所有员工的新消息，运行中的任务沿用原模型。'}</small>
         </div>
       </section>
 
-      <section className="engine-section">
+      <section className="engine-section" aria-busy={scanning}>
         <div className="engine-section-head">
-          <div>
-            <h2>可用引擎 <span className="count-pill">{configuredCount} / {state.providers.length} 已接入</span></h2>
-            <p>选择本项目可调用的本地 Agent 运行时。切换后，所有成员立即使用新的全局引擎。</p>
-          </div>
+          <h2>本机已安装 <span className="count-pill">{installed.length}</span></h2>
+          <p role="status">
+            {scanning ? '正在检测本机环境…' : `最近检测 ${new Date(agentScan.checkedAt).toLocaleTimeString('zh-CN', { hour12: false })}`}
+          </p>
         </div>
         <div className="engine-grid">
-          {state.providers.map((provider) => {
-            const isCurrent = state.company.defaultProviderId === provider.id;
+          {installed.map(provider => {
+            const isCurrent = currentProvider?.id === provider.id;
+            const { installation } = provider;
             return (
               <article
-                className={`card engine-card ${provider.configured ? '' : 'is-unconfigured'} ${isCurrent ? 'is-current' : ''}`}
+                className={`card engine-card local-agent ${isCurrent ? 'is-current' : ''}`}
                 key={provider.id}
                 style={{ '--engine-accent': provider.accent } as CSSProperties}
               >
                 <header className="engine-card-head">
                   <span className="engine-mark">{provider.mark}</span>
                   <div className="engine-card-title">
-                    <div className="engine-name-row">
-                      <h3>{provider.name}</h3>
-                      {isCurrent ? <span className="engine-default">当前引擎</span> : null}
-                    </div>
+                    <div className="engine-name-row"><h3>{provider.name}</h3></div>
                     <span className="engine-vendor">{provider.vendor}</span>
                   </div>
-                  <span className={`engine-status ${provider.configured ? 'is-configured' : 'is-pending'}`}>
-                    {provider.configured ? <CircleCheck size={13} /> : <CircleDashed size={13} />}
-                    {provider.configured ? '已接入' : '未接入'}
-                  </span>
+                  <span className="engine-status is-configured">已检测到</span>
                 </header>
-
-                <p className="engine-desc">{provider.description}</p>
-
                 <div className="engine-specs">
-                  <div>
-                    <span>模型</span>
-                    <strong>{provider.model}</strong>
-                  </div>
-                  <div>
-                    <span>接入方式</span>
-                    <strong>{provider.transport === 'cli' ? '命令行' : '接口'}</strong>
-                  </div>
+                  <div><span>本机版本</span><strong>{installation.version}</strong></div>
+                  <div><span>来源</span><strong>{installation.source === 'app' ? '应用内置 CLI' : '命令行'}</strong></div>
                 </div>
-
-                <div className="engine-command">
-                  {provider.transport === 'cli' ? <Terminal size={14} /> : <Cable size={14} />}
-                  <code>{provider.transport === 'cli' ? provider.command || '—' : provider.endpoint || '—'}</code>
+                <div className="engine-command" title={installation.path}>
+                  <Terminal size={14} />
+                  <code>{installation.path.split(/(?<=\/)/).map((part, i) => (
+                    <span key={i}>{part}<wbr /></span>
+                  ))}</code>
                 </div>
-
                 <footer className="engine-card-foot">
-                  <span className="engine-adapter" title="运行时适配器">
-                    <Cpu size={13} />
-                    适配器 · {state.runtimeAdapters.find((item) => item.id === provider.adapter)?.label ?? provider.adapter}
-                  </span>
-                  <div className="engine-card-actions">
+                  <code>{provider.command}</code>
+                  {provider.adapter !== 'agent-cli' ? (
+                    <span>仅检测</span>
+                  ) : isCurrent ? (
+                    <span className="engine-default"><CircleCheck size={12} /> 当前首选</span>
+                  ) : (
                     <button
                       type="button"
-                      className="btn btn-ghost btn-sm"
-                      onClick={() => setEditingProvider(provider)}
+                      className="btn btn-secondary btn-sm"
+                      disabled={scanning || !!switching}
+                      onClick={() => void switchEngine(provider.id)}
                     >
-                      <Pencil size={13} />
-                      配置
+                      {switching === provider.id ? '保存中…' : '设为首选'}
                     </button>
-                    {!provider.configured ? (
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={() => setEditingProvider(provider)}
-                      >
-                        接入
-                      </button>
-                    ) : isCurrent ? (
-                      <button type="button" className="btn btn-ghost btn-sm" disabled>
-                        使用中
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-sm"
-                        disabled={switching === provider.id}
-                        onClick={() => void switchEngine(provider.id)}
-                      >
-                        {switching === provider.id ? '切换中…' : '设为全局引擎'}
-                      </button>
-                    )}
-                  </div>
+                  )}
                 </footer>
               </article>
             );
           })}
         </div>
+        {agentScan.failed.length > 0 && <p className="form-error">无法确认版本或命令超时 · {agentScan.failed.join('、')}</p>}
+        {agentScan.missing.length > 0 && <p className="engine-footnote">未找到命令 · {agentScan.missing.join('、')}</p>}
       </section>
 
-      <p className="engine-footnote">
-        可接入本机的 DeepSeek Harness、Claude Code、Codex 等 Agent 运行时。适配器注册入口仍位于
-        <code> server/adapters/runtime.js</code>。
-      </p>
+      {manual.length > 0 && (
+        <section className="engine-section manual-engines">
+          <div className="engine-section-head">
+            <h2>手动登记 <span className="count-pill">{manual.length}</span></h2>
+            <p>仅保存配置，未经本机检测。</p>
+          </div>
+          <div className="engine-grid">
+            {manual.map(provider => (
+              <article className="card engine-card" key={provider.id}>
+                <h3>{provider.name}</h3>
+                <p className="page-sub">{provider.model} · {provider.transport === 'cli' ? '命令行' : '接口'}</p>
+                <footer className="engine-card-foot">
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEditingProvider(provider)}>
+                    <Pencil size={13} /> 编辑
+                  </button>
+                </footer>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
 
       {editingProvider ? (
         <ProviderFormModal
@@ -229,7 +237,7 @@ function ProviderFormModal({
       const nextState = provider ? await patchProvider(provider.id, payload) : await createProvider(payload);
       onDone(
         nextState,
-        isEdit ? `已更新 ${name.trim()} 的接入配置` : `已接入 ${name.trim()}，可在列表中设为全局引擎`,
+        isEdit ? `已更新 ${name.trim()} 的登记信息` : `已登记 ${name.trim()}`,
       );
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : '保存失败，请重试。');
@@ -242,8 +250,8 @@ function ProviderFormModal({
     <Modal
       open
       onClose={onClose}
-      title={isEdit ? `配置 ${provider?.name}` : '接入新的执行引擎'}
-      subtitle="执行引擎全局生效，所有成员共用。当前接入只保存运行配置，不涉及密钥。"
+      title={isEdit ? `配置 ${provider?.name}` : '手动登记引擎'}
+      subtitle="配置保存在本地，不会运行填写的命令或请求接口。"
       size="md"
       footer={
         <>
@@ -251,7 +259,7 @@ function ProviderFormModal({
             取消
           </button>
           <button type="submit" form="provider-form" className="btn btn-primary" disabled={!canSubmit}>
-            {submitting ? '保存中…' : isEdit ? '保存配置' : '接入引擎'}
+            {submitting ? '保存中…' : isEdit ? '保存配置' : '保存登记'}
           </button>
         </>
       }
@@ -308,7 +316,7 @@ function ProviderFormModal({
                 接口
               </button>
             </div>
-            <small className="field-help">当前为本地模拟，保存后不会立即调用外部服务。</small>
+            <small className="field-help">手动登记的配置不参与自动检测。</small>
           </div>
         </div>
 
@@ -321,7 +329,7 @@ function ProviderFormModal({
               maxLength={120}
               placeholder="例如：claude -p 或 codex exec"
             />
-            <small className="field-help">真实适配器会用这条命令启动本地智能体。</small>
+            <small className="field-help">请勿在命令中填写密钥。</small>
           </label>
         ) : (
           <label className="field">
@@ -332,7 +340,7 @@ function ProviderFormModal({
               maxLength={240}
               placeholder="例如：https://api.deepseek.com"
             />
-            <small className="field-help">真实适配器会向这个地址发起请求。</small>
+            <small className="field-help">请勿在地址中填写密钥。</small>
           </label>
         )}
 
@@ -347,11 +355,6 @@ function ProviderFormModal({
           />
         </label>
 
-        <div className="form-note">
-          <span>提示</span>
-          <strong>全局共用，不保存密钥</strong>
-          <small>一个工作区只使用一个执行引擎；需要更换时，在列表里选择一个已接入的引擎即可。</small>
-        </div>
         {error ? <div className="form-error" role="alert">{error}</div> : null}
       </form>
     </Modal>

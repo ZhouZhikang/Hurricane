@@ -486,6 +486,45 @@ h1, h2, h3, h4 { font-weight: 600; letter-spacing: -0.012em; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Local Agent discovery */
+.page-engines .engine-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); }
+.page-engines .engine-current-side { max-width: 260px; }
+@media (max-width: 620px) {
+  .page-engines .engine-current-side { max-width: none; gap: 8px; }
+  .engine-simulation { flex: none; }
+}
+.engine-simulation { color: var(--amber); font-size: 11px; font-weight: 600; }
+.page-engines .engine-current-side small, .page-engines .engine-footnote { font-size: 10px; }
+.local-agent .engine-card-head { margin-bottom: 3px; }
+.local-agent .engine-name-row h3 { overflow-wrap: anywhere; }
+.local-agent .engine-command { align-items: flex-start; background: transparent; }
+.local-agent .engine-command code { white-space: normal; overflow-wrap: anywhere; font-size: 10px; line-height: 1.6; }
+.local-agent .engine-command svg { margin-top: 1px; }
+.local-agent .engine-specs span { font-size: 9px; }
+.local-agent .engine-specs strong { font-family: var(--font-mono); font-size: 11px; }
+.local-agent .engine-card-foot { margin-top: auto; align-items: center; }
+.local-agent .engine-card-foot code { background: transparent; border: 0; padding: 0; font-size: 10px; }
+.local-agent .engine-default { gap: 5px; font-size: 10px; padding: 4px 7px; }
+.manual-engines { margin-top: 24px; }
+
+/* Live Ant ToolCenter catalogs */
+.atc-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 255px), 1fr)); margin-bottom: 14px; }
+.atc-preview { padding: 18px; color: var(--muted); font-size: 12px; }
+.atc-preview h2 { margin: 0; color: var(--text); font-size: 14px; }
+.atc-total { display: flex; align-items: baseline; gap: 10px; }
+.atc-total strong { color: var(--lime); font: 600 28px var(--mono, monospace); }
+.atc-preview ul { padding: 0; list-style: none; margin: 12px 0; }
+.atc-preview li { border-top: 1px solid var(--border); padding: 10px 0; }
+.atc-preview li > * { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.atc-preview li strong { color: var(--text); margin-bottom: 5px; }
+.atc-preview li span { font-size: 11px; color: var(--text-soft); }
+.atc-controls, .atc-buttons { display: flex; align-items: center; gap: 6px; }
+.atc-controls { justify-content: space-between; flex-wrap: wrap; font-size: 11px; margin: 8px 0 12px; color: var(--text-soft); }
+.atc-error { color: #ff9898; line-height: 1.6; }
+.mcp-card h3, .catalog-card h3, .mcp-desc, .catalog-desc, .install-preview, .market-desc { overflow-wrap: anywhere; }
+.mcp-card .category-pill, .catalog-card .category-pill { max-width: 75%; overflow: hidden; text-overflow: ellipsis; }
+.page-markets a.btn { text-decoration: none; }
 .ov-stat-grid {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   margin: 13px 0 0;

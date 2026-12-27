@@ -31,7 +31,9 @@ export function childrenOf(state, nodeId) {
 
 export function syncNodeStatus(state) {
   const activeNodes = new Set(
-    state.tasks.filter((task) => ACTIVE_STATUSES.has(task.status)).map((task) => task.nodeId),
+    state.tasks
+      .filter((task) => task.status !== 'queued' && ACTIVE_STATUSES.has(task.status))
+      .map((task) => task.nodeId),
   );
   for (const node of state.nodes) {
     node.status = activeNodes.has(node.id) ? 'working' : 'online';
@@ -231,7 +233,7 @@ export async function simulateTask(state, rootTaskId, onChange = () => {}, opts 
       onChange();
       await wait(node.type === 'ceo' ? 900 : node.type === 'dept' ? 760 : 640);
 
-      const provider = globalProvider(state);
+      const provider = opts.provider ?? globalProvider(state);
       const runtime = getRuntime(provider);
       const result = await runtime.execute({
         node,
@@ -254,7 +256,7 @@ export async function simulateTask(state, rootTaskId, onChange = () => {}, opts 
           rootId: task.rootId,
           message:
             node.id === state.company.ceoId
-              ? `${node.name} 向创始人提交最终汇总：「${goalTitle}」全部完成。`
+              ? `${node.name} 已完成最终汇总：「${goalTitle}」全部完成。`
               : `${node.name} 向任务发起人提交结果：「${goalTitle}」全部完成。`,
         });
       } else {
@@ -277,7 +279,7 @@ export async function simulateTask(state, rootTaskId, onChange = () => {}, opts 
     onChange();
     await wait(1200 + (node.order ?? 0) * 140);
 
-    const provider = globalProvider(state);
+    const provider = opts.provider ?? globalProvider(state);
     const runtime = getRuntime(provider);
     const result = await runtime.execute({
       node,
@@ -335,7 +337,33 @@ export function failTaskTree(state, rootTaskId, reason) {
       targetId: rootTask?.nodeId ?? state.company.ceoId,
       taskId: rootTaskId,
       rootId: rootTaskId,
-      message: `任务「${rootTask?.title ?? '未命名目标'}」因服务中断未完成：${reason}`,
+      message: `任务「${rootTask?.title ?? '未命名目标'}」未完成：${reason}`,
+    });
+  }
+  return changed;
+}
+
+export function failTask(state, taskId, reason) {
+  const start = findTask(state, taskId);
+  if (!start) return false;
+  const ids = new Set([taskId]);
+  let changed = false;
+  for (const task of state.tasks) {
+    if (task.parentId && ids.has(task.parentId)) ids.add(task.id);
+  }
+  const now = iso();
+  for (const task of state.tasks) {
+    if (!ids.has(task.id) || !ACTIVE_STATUSES.has(task.status)) continue;
+    task.status = 'failed';
+    task.completedAt = now;
+    task.error = reason;
+    task.result = task.result || `执行中断：${reason}`;
+    changed = true;
+  }
+  if (changed) {
+    pushEvent(state, {
+      kind: 'failed', actorId: start.nodeId, targetId: start.parentId ? getNode(state, start.parentId)?.id ?? null : null,
+      taskId, rootId: start.rootId, message: `${getNode(state, start.nodeId)?.name ?? '员工'} 的对话未完成：${reason}`,
     });
   }
   return changed;
@@ -416,7 +444,7 @@ export function appendSeedGoal(state, { idPrefix, title, brief, priority, create
       kind: 'assign',
       targetId: ceo.id,
       taskId: rootId,
-      message: `创始人向 CEO ${ceo.name} 发起目标「${title}」`,
+      message: `CEO ${ceo.name} 收到目标「${title}」`,
     },
   ];
 
@@ -477,7 +505,7 @@ export function appendSeedGoal(state, { idPrefix, title, brief, priority, create
     kind: 'complete',
     actorId: ceo.id,
     taskId: rootId,
-    message: `${ceo.name} 向创始人提交最终汇总：「${title}」全部完成。`,
+    message: `${ceo.name} 已完成最终汇总：「${title}」全部完成。`,
   });
 
   const start = new Date(createdAt).getTime();

@@ -67,11 +67,11 @@ function bottomLine(result: string | null): string {
 function processingCopy(task: Task): { title: string; detail: string } {
   switch (task.status) {
     case 'queued':
-      return { title: '等待分派', detail: '马上会被拆解到下一层。' };
+      return { title: '等待执行', detail: '已收到任务。' };
     case 'planning':
-      return { title: '正在拆解', detail: '将任务分派给直属下属。' };
+      return { title: '正在思考', detail: '结合技能判断是否需要下属协助。' };
     case 'running':
-      return { title: '正在执行', detail: '完成后会逐级向上汇报。' };
+      return { title: '正在执行', detail: '完成后会在对话里回复。' };
     case 'summarizing':
       return { title: '正在汇总', detail: '先整理下属的汇报，再向上呈报。' };
     default:
@@ -124,7 +124,7 @@ export function TasksPage({ state, actions, selectedRootId }: PageProps) {
           <EmptyState
             icon={Target}
             title="还没有任务"
-            description="布置一个任务，它会自动按组织架构逐级拆解并汇总。"
+            description="发消息给员工，查看回复和协作过程。"
             action={
               <button type="button" className="btn btn-primary" onClick={() => actions.openGoal()}>
                 <Sparkles size={16} />
@@ -194,7 +194,7 @@ export function TasksPage({ state, actions, selectedRootId }: PageProps) {
   const flowSteps = [
     { label: '任务下达', sub: '从负责人开始' },
     { label: '逐级拆解', sub: '分派给直属下属' },
-    { label: '并行执行', sub: '员工各自完成' },
+    { label: '协作执行', sub: '员工各自完成' },
     { label: '逐级汇总', sub: '汇报到任务负责人' },
   ];
 
@@ -228,7 +228,9 @@ export function TasksPage({ state, actions, selectedRootId }: PageProps) {
               <strong>{task.title}</strong>
               <span>
                 {node.name} · {node.role}
-                {node.type === 'ceo' ? ' · 负责整个公司' : node.type === 'employee' ? '' : ` · 负责${node.department}`}
+                {node.type === 'employee'
+                  ? node.department ? ` · 所属部门 ${node.department}` : ''
+                  : ` · 负责${node.department}`}
               </span>
             </span>
             <span className="task-row-side">
@@ -252,12 +254,6 @@ export function TasksPage({ state, actions, selectedRootId }: PageProps) {
         <div>
           <h1 className="page-title">任务中心</h1>
           <p className="page-sub">看所有在跑的任务、分配链路和每层的输入与输出。</p>
-        </div>
-        <div className="page-head-actions">
-          <button type="button" className="btn btn-primary" onClick={() => actions.openGoal()}>
-            <Sparkles size={16} />
-            布置任务
-          </button>
         </div>
       </header>
 
@@ -287,7 +283,7 @@ export function TasksPage({ state, actions, selectedRootId }: PageProps) {
                   <span className="mission-item-top">
                     <strong>{root.title}</strong>
                   </span>
-                  <span className="mission-item-brief">{root.brief || '由负责人统筹推进。'}</span>
+                  <span className="mission-item-brief">{root.threadId ? owner?.name : root.brief}</span>
                   <span className="mission-item-meta">
                     <Avatar node={owner ?? state.nodes[0]} size="xs" />
                     <span>{relativeTime(root.createdAt)}</span>
@@ -318,15 +314,23 @@ export function TasksPage({ state, actions, selectedRootId }: PageProps) {
               </div>
               <TaskStatusBadge status={activeRoot.status} />
             </div>
-            <p className="mission-hero-brief">{activeRoot.brief || '由负责人统筹推进。'}</p>
+            {activeRoot.title !== activeRoot.brief && <p className="mission-hero-brief">{activeRoot.brief}</p>}
             <div className="mission-hero-meta">
               <span>
                 <Avatar node={nodeById.get(activeRoot.nodeId) ?? state.nodes[0]} size="xs" />
-                {nodeById.get(activeRoot.nodeId)?.name} · 布置
+                {nodeById.get(activeRoot.nodeId)?.name} · 负责人
               </span>
               <span><Clock size={14} /> {relativeTime(activeRoot.startedAt ?? activeRoot.createdAt)}</span>
               <span><Workflow size={14} /> {progress.complete} / {progress.total} 已完成</span>
-              <span className="priority-pill">{priorityMeta[activeRoot.priority]}</span>
+              {activeRoot.threadId ? (
+                <>
+                  <span>{activeRoot.model || 'Agent 默认模型'}</span>
+                  <button className="btn btn-secondary btn-sm" disabled={!nodeById.has(activeRoot.nodeId)}
+                    onClick={() => actions.openGoal({ nodeId: activeRoot.nodeId, threadId: activeRoot.threadId })}>
+                    {isActiveStatus(activeRoot.status) ? '查看对话' : '继续对话'}
+                  </button>
+                </>
+              ) : <span className="priority-pill">{priorityMeta[activeRoot.priority]}</span>}
             </div>
             <div className="mission-hero-progress">
               <ProgressBar
@@ -336,7 +340,7 @@ export function TasksPage({ state, actions, selectedRootId }: PageProps) {
               <span>{Math.round(progress.percent)}%</span>
             </div>
 
-            {activeRoot.status !== 'failed' ? (
+            {activeRoot.status !== 'failed' && rootTaskList.length > 1 && (
               <div className={`flow-strip ${activeRoot.status === 'done' ? 'flow-complete' : ''}`}>
                 {flowSteps.map((step, index) => {
                   const stateClass =
@@ -359,7 +363,8 @@ export function TasksPage({ state, actions, selectedRootId }: PageProps) {
                   );
                 })}
               </div>
-            ) : (
+            )}
+            {activeRoot.status === 'failed' && (
               <div className="failed-banner">
                 <CircleAlert size={16} />
                 <span>{activeRoot.error || '服务重启，任务执行中断，请重新发起。'}</span>
@@ -399,6 +404,14 @@ export function TasksPage({ state, actions, selectedRootId }: PageProps) {
             <aside className="card task-detail" aria-label="任务详情">
               <div className="task-detail-head">
                 <TaskStatusBadge status={selectedTask.status} />
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={isActiveStatus(selectedTask.status)}
+                  onClick={() => actions.openGoal({ nodeId: selectedTask.nodeId, threadId: selectedTask.id })}
+                >
+                  与该员工对话
+                </button>
               </div>
               <h3 className="task-detail-title">{selectedTask.title}</h3>
               {selectedNode ? (
@@ -501,7 +514,7 @@ export function TasksPage({ state, actions, selectedRootId }: PageProps) {
               ) : null}
 
               <footer className="task-detail-foot">
-                <span><Send size={14} /> 逐级向上汇报</span>
+                <span><Send size={14} /> {selectedTask.parentId ? '向上级汇报' : '回复发起人'}</span>
                 <span><Layers size={14} /> {taskStatusMeta[selectedTask.status].label}</span>
               </footer>
             </aside>

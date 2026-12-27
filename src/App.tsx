@@ -13,6 +13,7 @@ import {
   Sparkles,
   SquareTerminal,
   Store,
+  Tornado,
   Wifi,
   WifiOff,
   Workflow,
@@ -20,18 +21,16 @@ import {
 } from 'lucide-react';
 import type { ActivityEvent, AppState, GoalPrefill, NodeStatus, Task, ToastTone } from './types';
 import type { AppActions } from './lib/actions';
-import { getBootstrap, resetDemo } from './lib/api';
+import { getBootstrap, getLiveSnapshot, resetDemo } from './lib/api';
 import { isActiveStatus } from './lib/format';
 import { GoalComposer } from './components/GoalComposer';
 import { OverviewPage } from './pages/OverviewPage';
 import { OrgPage } from './pages/OrgPage';
 import { TasksPage } from './pages/TasksPage';
-import { SkillsPage } from './pages/SkillsPage';
+import { AssetsPage } from './pages/AssetsPage';
 import { KnowledgePage } from './pages/KnowledgePage';
 import { EnginesPage } from './pages/EnginesPage';
 import { MarketsPage } from './pages/MarketsPage';
-import { McpPage } from './pages/McpPage';
-import { CliPage } from './pages/CliPage';
 
 interface ParsedRoute {
   path: string;
@@ -52,6 +51,7 @@ interface StreamPayload {
   tasks?: Task[];
   events?: ActivityEvent[];
   nodeStatus?: Record<string, NodeStatus>;
+  revision?: number;
 }
 
 const NAV_GROUPS: {
@@ -110,6 +110,7 @@ export default function App() {
   const [toast, setToast] = useState<ToastState | null>(null);
   const [resetting, setResetting] = useState(false);
   const toastTimer = useRef<number | null>(null);
+  const revisionRef = useRef(0);
 
   useEffect(() => {
     const handleHash = () => setRoute(parseRoute());
@@ -120,13 +121,40 @@ export default function App() {
   useEffect(() => {
     let cancelled = false;
     let source: EventSource | null = null;
+    let pollTimer: number | null = null;
     setLoading(true);
     setLoadError(null);
     setSseStatus('connecting');
 
+    const acceptRevision = (revision: number | undefined) => {
+      if (revision === undefined) return true;
+      if (revision < revisionRef.current) return false;
+      revisionRef.current = revision;
+      return true;
+    };
+
+    const applySnapshot = (payload: StreamPayload) => {
+      if (!acceptRevision(payload.revision)) return;
+      setState((previous) => {
+        if (!previous) return previous;
+        const statuses = payload.nodeStatus ?? {};
+        return {
+          ...previous,
+          tasks: payload.tasks ?? previous.tasks,
+          events: payload.events ?? previous.events,
+          nodes: previous.nodes.map((node) =>
+            statuses[node.id] && statuses[node.id] !== node.status
+              ? { ...node, status: statuses[node.id] }
+              : node,
+          ),
+        };
+      });
+    };
+
     getBootstrap()
       .then((initial) => {
         if (cancelled) return;
+        revisionRef.current = initial.meta.revision ?? 0;
         setState(initial);
         setLoading(false);
         source = new EventSource('/api/stream');
@@ -145,26 +173,28 @@ export default function App() {
             return;
           }
           if (payload.type === 'full' && payload.state) {
+            if (!acceptRevision(payload.state.meta.revision)) return;
             setState(payload.state);
             return;
           }
           if (payload.type === 'snapshot') {
-            setState((previous) => {
-              if (!previous) return previous;
-              const statuses = payload.nodeStatus ?? {};
-              return {
-                ...previous,
-                tasks: payload.tasks ?? previous.tasks,
-                events: payload.events ?? previous.events,
-                nodes: previous.nodes.map((node) =>
-                  statuses[node.id] && statuses[node.id] !== node.status
-                    ? { ...node, status: statuses[node.id] }
-                    : node,
-                ),
-              };
-            });
+            applySnapshot(payload);
           }
         };
+
+        // Some reverse proxies keep the SSE connection open while buffering
+        // small chunks. The snapshot poll keeps task progress visible in that
+        // case and the revision prevents an older response from winning.
+        pollTimer = window.setInterval(() => {
+          void getLiveSnapshot()
+            .then((snapshot) => {
+              if (cancelled) return;
+              applySnapshot(snapshot);
+            })
+            .catch(() => {
+              // EventSource owns the visible connection status. Polling is a fallback.
+            });
+        }, 3000);
       })
       .catch((error: unknown) => {
         if (cancelled) return;
@@ -176,6 +206,7 @@ export default function App() {
     return () => {
       cancelled = true;
       source?.close();
+      if (pollTimer !== null) window.clearInterval(pollTimer);
     };
   }, [reloadTick]);
 
@@ -186,7 +217,8 @@ export default function App() {
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'auto' });
-  }, [route.path, route.rootId]);
+    document.querySelector('.nav-item.is-active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [route.path, route.rootId, loading]);
 
   useEffect(
     () => () => {
@@ -236,17 +268,6 @@ export default function App() {
     }
     setToast(null);
   }, []);
-
-  const handleGoalDone = useCallback(
-    (nextState: AppState, taskId: string, title: string) => {
-      updateState(nextState);
-      setComposerOpen(false);
-      setComposerPrefill(undefined);
-      toastMessage(`任务已下达：${title}`, 'success');
-      navigate(`/tasks/${taskId}`);
-    },
-    [navigate, toastMessage, updateState],
-  );
 
   const handleReset = useCallback(async () => {
     if (resetting) return;
@@ -314,13 +335,13 @@ export default function App() {
       page = <TasksPage state={state} actions={actions} selectedRootId={route.rootId} />;
       break;
     case '/skills':
-      page = <SkillsPage state={state} actions={actions} />;
+      page = <AssetsPage kind="skill" state={state} actions={actions} />;
       break;
     case '/mcp':
-      page = <McpPage state={state} actions={actions} />;
+      page = <AssetsPage kind="mcp" state={state} actions={actions} />;
       break;
     case '/cli':
-      page = <CliPage state={state} actions={actions} />;
+      page = <AssetsPage kind="cli" state={state} actions={actions} />;
       break;
     case '/knowledge':
       page = <KnowledgePage state={state} actions={actions} />;
@@ -340,32 +361,15 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      <aside className="app-sidebar">
-        <div className="brand-lockup">
-          <span className="brand-mark" aria-hidden="true">H</span>
-          <div className="brand-copy">
-            <strong>Hurricane</strong>
-            <span>AI 公司工作台</span>
-          </div>
-        </div>
-
-        <div className="sidebar-workspace">
-          <div className="sidebar-workspace-head">
-            <span className="eyebrow">工作区</span>
-            <span className="demo-tag">本地模拟</span>
-          </div>
-          <strong>{state.company.name}</strong>
-          <span>
-            {state.nodes.length} 位 AI 成员
-            {activeGoals > 0 ? ` · ${activeGoals} 个任务运行中` : ' · 全员待命'}
-          </span>
-        </div>
-
-        <button type="button" className="btn btn-primary sidebar-goal-btn" onClick={() => openGoal()}>
-          <Plus size={17} />
-          布置任务
+      <header className="workbench-header">
+        <button className="workbench-brand" onClick={() => navigate('/')} aria-label="Hurricane 公司总览">
+          <Tornado size={28} strokeWidth={2.6} /> Hurricane
         </button>
-
+        <span className="workbench-company">{state.company.name}</span>
+        <span className="workbench-count">{state.nodes.length} 位 AI 成员{activeGoals ? ` · ${activeGoals} 个任务运行中` : ''}</span>
+        <button className="btn btn-primary" onClick={() => openGoal()}><Plus size={17} />布置任务</button>
+      </header>
+      <aside className="app-sidebar">
         <nav className="app-nav" aria-label="主导航">
           {NAV_GROUPS.map((group) => (
             <div className="nav-group" key={group.label}>
@@ -399,7 +403,7 @@ export default function App() {
             </span>
             <div>
               <strong>{sideStatus(sseStatus)}</strong>
-              <span>本地模拟 · v{state.meta.version}</span>
+              <span>{state.providers.find(p => p.id === state.company.defaultProviderId)?.name ?? '未选择引擎'} · v{state.meta.version}</span>
             </div>
             <span className="live-dot" />
           </div>
@@ -407,7 +411,7 @@ export default function App() {
             <RotateCcw size={14} className={resetting ? 'is-spinning' : ''} />
             {resetting ? '正在重置…' : '重置工作区'}
           </button>
-          <p className="sidebar-note">任务与汇报由本地模拟生成，不会调用真实模型。</p>
+          <p className="sidebar-note">任务使用本机 Agent 的账号和模型额度。</p>
         </div>
       </aside>
 
@@ -423,7 +427,18 @@ export default function App() {
             setComposerOpen(false);
             setComposerPrefill(undefined);
           }}
-          onDone={handleGoalDone}
+          onDone={(next, taskId) => {
+            // Merge the POST snapshot so a follow-up appears immediately. SSE continues to provide progress.
+            setState(current => {
+              if (!current) return next;
+              if (next.meta.revision < revisionRef.current) return current;
+              revisionRef.current = next.meta.revision;
+              const incoming = next.tasks.find(task => task.id === taskId);
+              if (!incoming) return current;
+              if (!current.tasks.some(task => task.id === taskId)) return next;
+              return { ...current, tasks: current.tasks.map(task => task.id === taskId ? incoming : task) };
+            });
+          }}
         />
       ) : null}
 

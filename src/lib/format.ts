@@ -26,7 +26,7 @@ export function fullTime(iso: string | null | undefined): string {
 
 export const taskStatusMeta: Record<TaskStatus, { label: string; tone: string }> = {
   queued: { label: '排队中', tone: 'neutral' },
-  planning: { label: '拆解中', tone: 'blue' },
+  planning: { label: '思考中', tone: 'blue' },
   running: { label: '执行中', tone: 'lime' },
   summarizing: { label: '汇总中', tone: 'violet' },
   done: { label: '已完成', tone: 'green' },

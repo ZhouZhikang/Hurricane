@@ -5,8 +5,8 @@
   "type": "module",
   "description": "Hurricane — 一个可本地运行的 AI 公司工作台。",
   "scripts": {
-    "dev": "concurrently -k -n api,web -c green,cyan \"node --watch server/index.js\" \"vite --port 5173\"",
-    "dev:api": "node --watch server/index.js",
+    "dev": "concurrently -k -n api,web -c green,cyan \"node --watch server/index.js --api-only\" \"vite --port 5173\"",
+    "dev:api": "node --watch server/index.js --api-only",
     "dev:web": "vite --port 5173",
     "build": "tsc --noEmit && vite build",
     "start": "node server/index.js",

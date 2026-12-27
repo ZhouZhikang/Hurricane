@@ -8,27 +8,33 @@ interface ModalProps {
   title: string;
   subtitle?: string;
   children: ReactNode;
+  headerActions?: ReactNode;
   footer?: ReactNode;
-  size?: 'sm' | 'md' | 'lg';
+  size?: 'sm' | 'md' | 'lg' | 'xl';
 }
 
-export function Modal({ open, onClose, title, subtitle, children, footer, size = 'md' }: ModalProps) {
+export function Modal({ open, onClose, title, subtitle, children, headerActions, footer, size = 'md' }: ModalProps) {
   const panelRef = useRef<HTMLDivElement>(null);
+
+  const closeRef = useRef(onClose);
+  useEffect(() => { closeRef.current = onClose; }, [onClose]);
 
   useEffect(() => {
     if (!open) return;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    panelRef.current?.focus();
+    if (!panelRef.current?.contains(document.activeElement)) panelRef.current?.focus();
     const handleKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
+      if (event.key !== 'Escape') return;
+      const panels = document.querySelectorAll('.modal-panel');
+      if (panelRef.current === panels[panels.length - 1]) closeRef.current();
     };
     window.addEventListener('keydown', handleKey);
     return () => {
       document.body.style.overflow = previousOverflow;
       window.removeEventListener('keydown', handleKey);
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 
@@ -47,6 +53,7 @@ export function Modal({ open, onClose, title, subtitle, children, footer, size =
             <h2>{title}</h2>
             {subtitle ? <p>{subtitle}</p> : null}
           </div>
+          {headerActions}
           <button type="button" className="icon-button" onClick={onClose} aria-label="关闭弹窗">
             <X size={18} />
           </button>

@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from 'react';
+import type { CSSProperties, ElementType, ReactNode } from 'react';
 import {
   Activity,
   BadgeCheck,
@@ -89,6 +89,16 @@ export function ProviderPill({ provider, showModel = false }: { provider?: Provi
   );
 }
 
+export function MemberStatus({ status }: { status: OrgNode['status'] }) {
+  const busy = status === 'working';
+  return (
+    <span className={`status-badge ${busy ? 'tone-lime' : 'tone-neutral'}`}>
+      <span className="status-dot" />
+      {busy ? '忙碌' : '空闲'}
+    </span>
+  );
+}
+
 export function TaskStatusBadge({ status }: { status: TaskStatus }) {
   const meta = taskStatusMeta[status];
   return (
@@ -139,12 +149,119 @@ export function ReportText({ text, tone = 'dark' }: { text: string; tone?: 'dark
   return (
     <div className={`report-text report-${tone}`}>
       {paragraphs.map((paragraph, index) => (
-        <p key={index} className={paragraphs.length > 1 && index === paragraphs.length - 1 ? 'report-takeaway' : undefined}>
-          {paragraph}
-        </p>
+        <div key={index} className={paragraphs.length > 1 && index === paragraphs.length - 1 ? 'report-takeaway' : undefined}>
+          <MarkdownText text={paragraph} />
+        </div>
       ))}
     </div>
   );
+}
+
+function renderInline(text: string, keyPrefix: string): ReactNode[] {
+  const parts: ReactNode[] = [];
+  const pattern = /(\*\*[^*\n]+\*\*|`[^`\n]+`|\[[^\]\n]+\]\(https?:\/\/[^)\s]+\))/g;
+  let cursor = 0;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(text))) {
+    if (match.index > cursor) parts.push(text.slice(cursor, match.index));
+    const token = match[0];
+    if (token.startsWith('**')) {
+      parts.push(<strong key={`${keyPrefix}-${match.index}`}>{token.slice(2, -2)}</strong>);
+    } else if (token.startsWith('`')) {
+      parts.push(<code key={`${keyPrefix}-${match.index}`}>{token.slice(1, -1)}</code>);
+    } else {
+      const link = token.match(/^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/);
+      if (link) {
+        parts.push(<a key={`${keyPrefix}-${match.index}`} href={link[2]} target="_blank" rel="noreferrer">{link[1]}</a>);
+      } else {
+        parts.push(token);
+      }
+    }
+    cursor = match.index + token.length;
+  }
+  if (cursor < text.length) parts.push(text.slice(cursor));
+  return parts;
+}
+
+function tableCells(line: string): string[] {
+  const normalized = line.trim().replace(/^\|/, '').replace(/\|$/, '');
+  return normalized.split(/(?<!\\)\|/).map(cell => cell.trim().replace(/\\\|/g, '|'));
+}
+
+function isTableSeparator(line: string): boolean {
+  const cells = tableCells(line);
+  return cells.length > 0 && cells.every(cell => /^:?-{3,}:?$/.test(cell));
+}
+
+export function MarkdownText({ text, className = '' }: { text: string; className?: string }) {
+  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  const blocks: ReactNode[] = [];
+  let index = 0;
+  let blockIndex = 0;
+  while (index < lines.length) {
+    const line = lines[index];
+    if (!line.trim()) {
+      index += 1;
+      continue;
+    }
+    if (/^\s*```/.test(line)) {
+      const code: string[] = [];
+      index += 1;
+      while (index < lines.length && !/^\s*```/.test(lines[index])) code.push(lines[index++]);
+      if (index < lines.length) index += 1;
+      blocks.push(<pre key={`code-${blockIndex++}`}><code>{code.join('\n')}</code></pre>);
+      continue;
+    }
+    const heading = line.match(/^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$/);
+    if (heading) {
+      const Heading = `h${heading[1].length}` as ElementType;
+      blocks.push(<Heading key={`heading-${blockIndex++}`}>{renderInline(heading[2], `heading-${blockIndex}`)}</Heading>);
+      index += 1;
+      continue;
+    }
+    const list = line.match(/^\s*[-*+]\s+(.+)$/);
+    const ordered = line.match(/^\s*\d+[.)]\s+(.+)$/);
+    if (list || ordered) {
+      const orderedList = Boolean(ordered);
+      const items: string[] = [];
+      while (index < lines.length) {
+        const item = lines[index].match(orderedList ? /^\s*\d+[.)]\s+(.+)$/ : /^\s*[-*+]\s+(.+)$/);
+        if (!item) break;
+        items.push(item[1]);
+        index += 1;
+      }
+      const List = orderedList ? 'ol' : 'ul';
+      blocks.push(<List key={`list-${blockIndex++}`}>{items.map((item, itemIndex) => <li key={itemIndex}>{renderInline(item, `list-${blockIndex}-${itemIndex}`)}</li>)}</List>);
+      continue;
+    }
+    if (index + 1 < lines.length && line.includes('|') && isTableSeparator(lines[index + 1])) {
+      const headers = tableCells(line);
+      index += 2;
+      const rows: string[][] = [];
+      while (index < lines.length && lines[index].trim() && lines[index].includes('|')) {
+        rows.push(tableCells(lines[index++]));
+      }
+      blocks.push(
+        <div className="markdown-table-wrap" key={`table-${blockIndex++}`}>
+          <table>
+            <thead><tr>{headers.map((header, cellIndex) => <th key={cellIndex}>{renderInline(header, `table-head-${cellIndex}`)}</th>)}</tr></thead>
+            <tbody>{rows.map((row, rowIndex) => (
+              <tr key={rowIndex}>{headers.map((_, cellIndex) => <td key={cellIndex}>{renderInline(row[cellIndex] ?? '', `table-${rowIndex}-${cellIndex}`)}</td>)}</tr>
+            ))}</tbody>
+          </table>
+        </div>,
+      );
+      continue;
+    }
+    const paragraph: string[] = [];
+    while (index < lines.length && lines[index].trim() &&
+      !/^\s*```/.test(lines[index]) && !/^\s{0,3}#{1,6}\s+/.test(lines[index]) &&
+      !/^\s*[-*+]\s+/.test(lines[index]) && !/^\s*\d+[.)]\s+/.test(lines[index])) {
+      paragraph.push(lines[index++]);
+    }
+    blocks.push(<p key={`paragraph-${blockIndex++}`}>{paragraph.map((part, partIndex) => <span key={partIndex}>{partIndex ? <br /> : null}{renderInline(part, `paragraph-${blockIndex}-${partIndex}`)}</span>)}</p>);
+  }
+  return <div className={`markdown-text ${className}`.trim()}>{blocks}</div>;
 }
 
 export function EmptyState({

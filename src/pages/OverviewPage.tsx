@@ -65,10 +65,6 @@ export function OverviewPage({ state, actions }: PageProps) {
             <Users size={15} />
             组织架构
           </button>
-          <button type="button" className="btn btn-primary" onClick={() => actions.openGoal()}>
-            <Send size={15} />
-            布置任务
-          </button>
         </div>
       </header>
 
@@ -77,14 +73,14 @@ export function OverviewPage({ state, actions }: PageProps) {
           <span className="eyebrow">公司简介</span>
           <h2>一家由 AI 员工组成的公司。</h2>
           <p>
-            CEO 接收目标，逐级分派给部门与员工；完成后再一层层汇总。现在由
+            员工根据技能直接回复，也可以请下属协助后汇总结果。现在由
             <strong> {ceo.name}</strong> 负责整个公司的组织与经营。
           </p>
         </div>
         <dl className="ov-meta">
           <div>
-            <dt>执行引擎</dt>
-            <dd>{engine?.name ?? '未配置'}</dd>
+            <dt>首选 Agent</dt>
+            <dd>{engine?.name ?? '未检测到'}</dd>
           </div>
           <div>
             <dt>公司负责人</dt>
@@ -122,7 +118,7 @@ export function OverviewPage({ state, actions }: PageProps) {
             <span className="stat-label">运行中任务</span>
           </div>
           <strong className="stat-value">{activeRoots.length}</strong>
-          <span className="stat-sub">{activeRoots.length > 0 ? '正在逐级拆解与执行' : '当前待命'}</span>
+          <span className="stat-sub">{activeRoots.length > 0 ? '正在处理任务' : '全员空闲'}</span>
         </div>
       </section>
 
@@ -141,7 +137,7 @@ export function OverviewPage({ state, actions }: PageProps) {
             <EmptyState
               icon={Building2}
               title="还没有部门"
-              description="先为 CEO 添加一位负责人，再继续组建团队。"
+              description="可先添加员工，首次为员工添加下属时再设置部门。"
               action={
                 <button type="button" className="btn btn-primary btn-sm" onClick={() => actions.navigate('/org')}>
                   <Users size={15} />
@@ -196,7 +192,7 @@ export function OverviewPage({ state, actions }: PageProps) {
             <EmptyState
               icon={ListTodo}
               title="没有正在运行的任务"
-              description="布置一个任务，任务会自动按组织架构拆解并逐级汇报。"
+              description="给员工发消息，查看回复和协作记录。"
               action={
                 <button type="button" className="btn btn-primary btn-sm" onClick={() => actions.openGoal()}>
                   <Send size={15} />

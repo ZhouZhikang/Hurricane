@@ -1,9 +1,11 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent } from 'react';
 import {
   ArrowUpRight,
   BookOpen,
+  ChevronDown,
   FileText,
   Globe,
+  Link,
   Lock,
   Plus,
   Search,
@@ -15,7 +17,7 @@ import type { AppState, KnowledgeDoc, Scope } from '../types';
 import type { AppActions } from '../lib/actions';
 import { Modal } from '../components/Modal';
 import { Avatar, EmptyState, ScopeBadge } from '../components/ui';
-import { createKnowledge, deleteKnowledge } from '../lib/api';
+import { createKnowledge, deleteKnowledge, syncKnowledge } from '../lib/api';
 import { fullTime, relativeTime } from '../lib/format';
 
 interface PageProps {
@@ -211,7 +213,7 @@ export function KnowledgePage({ state, actions }: PageProps) {
                     <span className="knowledge-card-icon"><FileText size={18} /></span>
                     <div className="knowledge-card-badges">
                       <ScopeBadge scope={doc.scope} />
-                      <span className="knowledge-type">{doc.type === 'doc' ? '文档' : '笔记'}</span>
+                      <span className="knowledge-type">{doc.source === 'yuque' ? '语雀文档' : doc.type === 'doc' ? '文档' : '笔记'}</span>
                     </div>
                   </div>
                   <h3>{doc.title}</h3>
@@ -265,31 +267,119 @@ export function KnowledgePage({ state, actions }: PageProps) {
           state={state}
           onClose={() => setActiveDoc(null)}
           onDelete={() => void handleDelete(state.knowledge.find((doc) => doc.id === activeDoc.id) ?? activeDoc)}
+          onSynced={(nextState) => actions.updateState(nextState)}
         />
       ) : null}
     </div>
   );
 }
 
-function KnowledgeComposer({
+export function KnowledgeComposer({
   state,
   onClose,
   onDone,
+  initialNodeId,
+  defaultScope = 'global',
 }: {
   state: AppState;
   onClose: () => void;
   onDone: (nextState: AppState, message: string) => void;
+  initialNodeId?: string;
+  defaultScope?: Scope;
 }) {
+  const [source, setSource] = useState<'manual' | 'yuque'>('manual');
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
-  const [summary, setSummary] = useState('');
-  const [tags, setTags] = useState('');
-  const [scope, setScope] = useState<Scope>('global');
-  const [nodeId, setNodeId] = useState(state.nodes.find((node) => node.type === 'ceo')?.id ?? state.nodes[0]?.id ?? '');
+  const [scope, setScope] = useState<Scope>(defaultScope);
+  const [nodeId, setNodeId] = useState(initialNodeId ?? state.nodes.find((node) => node.type === 'ceo')?.id ?? state.nodes[0]?.id ?? '');
+  const [sourceUrl, setSourceUrl] = useState('');
+  const [yuqueToken, setYuqueToken] = useState('');
+  const [fileName, setFileName] = useState('');
+  const [memberPickerOpen, setMemberPickerOpen] = useState(false);
+  const [memberQuery, setMemberQuery] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
   const selectedNode = state.nodes.find((node) => node.id === nodeId);
-  const canSubmit = title.trim().length > 0 && content.trim().length > 0 && (scope === 'global' || Boolean(nodeId)) && !submitting;
+  const memberOptions = useMemo(() => {
+    const query = memberQuery.trim().toLowerCase();
+    if (!query) return state.nodes;
+    const fuzzyMatch = (text: string) => {
+      if (text.includes(query)) return true;
+      let cursor = 0;
+      for (const character of query) {
+        cursor = text.indexOf(character, cursor);
+        if (cursor === -1) return false;
+        cursor += 1;
+      }
+      return true;
+    };
+    return state.nodes.filter((node) => fuzzyMatch(`${node.name} ${node.role} ${node.department} ${node.unit}`.toLowerCase()));
+  }, [memberQuery, state.nodes]);
+  const memberPickerRef = useRef<HTMLDivElement>(null);
+  const memberKeyboardInput = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!memberPickerOpen) return;
+    memberKeyboardInput.current?.focus();
+    const close = (event: MouseEvent) => {
+      if (!memberPickerRef.current?.contains(event.target as Node)) {
+        setMemberPickerOpen(false);
+        setMemberQuery('');
+      }
+    };
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, [memberPickerOpen]);
+
+  function handleMemberPickerKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
+    if (event.key === 'Escape') {
+      setMemberPickerOpen(false);
+      setMemberQuery('');
+      return;
+    }
+    if (event.key === 'Enter' || event.key === 'ArrowDown' || event.key === ' ') {
+      event.preventDefault();
+      setMemberPickerOpen(true);
+      return;
+    }
+    if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      event.preventDefault();
+      setMemberPickerOpen(true);
+      setMemberQuery((current) => current + event.key);
+    }
+  }
+  const canSubmit = (source === 'yuque' ? sourceUrl.trim().length > 0 : title.trim().length > 0 && content.trim().length > 0)
+    && (scope === 'global' || Boolean(nodeId)) && !submitting;
+
+  function handleMarkdownUpload(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (!/\.md$/i.test(file.name)) {
+      setError('请选择 .md 格式的 Markdown 文件。');
+      return;
+    }
+    if (file.size > 256 * 1024) {
+      setError('Markdown 文件不能超过 256 KB。');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const markdown = String(reader.result ?? '').replace(/^\uFEFF/, '').trim();
+      if (!markdown) {
+        setError('Markdown 文件内容不能为空。');
+        return;
+      }
+      const heading = markdown.match(/^#\s+(.+)$/m)?.[1]?.trim();
+      setContent(markdown);
+      setTitle((current) => current.trim() || heading || file.name.replace(/\.md$/i, ''));
+      setFileName(file.name);
+      setError(null);
+    };
+    reader.onerror = () => setError('读取 Markdown 文件失败，请重试。');
+    reader.readAsText(file, 'utf-8');
+  }
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -299,13 +389,15 @@ function KnowledgeComposer({
     try {
       const nextState = await createKnowledge({
         title: title.trim(),
-        content: content.trim(),
-        summary: summary.trim() || undefined,
-        tags: tags.split(/[,，]/).map((tag) => tag.trim()).filter(Boolean),
+        content: source === 'manual' ? content.trim() : undefined,
         scope,
         nodeId: scope === 'personal' ? nodeId : undefined,
+        source,
+        sourceUrl: source === 'yuque' ? sourceUrl.trim() : undefined,
+        yuqueToken: source === 'yuque' ? yuqueToken.trim() : undefined,
       });
-      onDone(nextState, scope === 'global' ? '已写入全局知识' : `已写入 ${selectedNode?.name ?? '该成员'} 的个人知识`);
+      const target = scope === 'global' ? '全局知识' : `${selectedNode?.name ?? '该成员'} 的个人知识`;
+      onDone(nextState, source === 'yuque' ? `已同步语雀文档到${target}` : `已写入${target}`);
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : '保存失败，请重试。');
     } finally {
@@ -317,8 +409,8 @@ function KnowledgeComposer({
     <Modal
       open
       onClose={onClose}
-      title="新增知识"
-      subtitle="写下可复用的结论、规范或背景。"
+      title={source === 'yuque' ? '配置语雀文档' : '新增知识'}
+      subtitle={source === 'yuque' ? '同步语雀文档正文，作为员工可检索的知识。' : '写下可复用的结论、规范或背景。'}
       size="md"
       footer={
         <>
@@ -332,7 +424,37 @@ function KnowledgeComposer({
       }
     >
       <form id="knowledge-form" className="form-stack" onSubmit={handleSubmit}>
-        <label className="field">
+        <fieldset className="field field-reset">
+          <legend>知识来源</legend>
+          <div className="scope-options" role="radiogroup" aria-label="知识来源">
+            <label className={`scope-option ${source === 'manual' ? 'is-selected' : ''}`}>
+              <input type="radio" name="knowledge-source" checked={source === 'manual'} onChange={() => setSource('manual')} />
+              <span className="scope-option-icon"><FileText size={18} /></span>
+              <span className="scope-option-copy"><strong>手工录入</strong><small>直接保存正文</small></span>
+            </label>
+            <label className={`scope-option ${source === 'yuque' ? 'is-selected' : ''}`}>
+              <input type="radio" name="knowledge-source" checked={source === 'yuque'} onChange={() => setSource('yuque')} />
+              <span className="scope-option-icon"><Link size={18} /></span>
+              <span className="scope-option-copy"><strong>语雀文档</strong><small>按地址同步正文</small></span>
+            </label>
+          </div>
+        </fieldset>
+        {source === 'yuque' ? (
+          <>
+            <label className="field">
+              <span>语雀文档地址</span>
+              <input value={sourceUrl} onChange={(event) => setSourceUrl(event.target.value)} maxLength={500}
+                placeholder="https://www.yuque.com/团队/知识库/文档" required />
+              <small className="field-help">支持公开文档。私有文档可填写本次同步使用的 Token，Token 不会保存。</small>
+            </label>
+            <label className="field">
+              <span>语雀 Token <em>可选</em></span>
+              <input type="password" value={yuqueToken} onChange={(event) => setYuqueToken(event.target.value)} maxLength={500}
+                placeholder="仅用于本次读取私有文档" autoComplete="off" />
+            </label>
+          </>
+        ) : null}
+        {source === 'manual' ? <label className="field">
           <span>标题</span>
           <input
             value={title}
@@ -342,37 +464,28 @@ function KnowledgeComposer({
             autoFocus
             required
           />
-        </label>
-        <label className="field">
+        </label> : null}
+        {source === 'manual' ? <label className="field">
           <span>正文</span>
           <textarea
             value={content}
             onChange={(event) => setContent(event.target.value)}
-            maxLength={12000}
+            maxLength={256000}
             rows={8}
             placeholder="写下结论、依据和使用方式。空一行可以分段。"
             required
           />
-          <small className="field-help">{content.length.toLocaleString('zh-CN')} / 12,000 字符</small>
-        </label>
-        <label className="field">
-          <span>摘要 <em>可选</em></span>
-          <input
-            value={summary}
-            onChange={(event) => setSummary(event.target.value)}
-            maxLength={180}
-            placeholder="留空时会自动截取正文开头"
-          />
-        </label>
-        <label className="field">
-          <span>标签 <em>可选</em></span>
-          <input
-            value={tags}
-            onChange={(event) => setTags(event.target.value)}
-            placeholder="用逗号分隔，例如：增长, 复盘"
-          />
-          <small className="field-help">最多 6 个标签。</small>
-        </label>
+          <div className="knowledge-markdown-upload">
+            <label className="btn btn-secondary btn-sm">
+              <input ref={fileInput} type="file" accept=".md,text/markdown" onChange={handleMarkdownUpload} />
+              上传 Markdown
+            </label>
+            <small className="field-help">
+              {fileName ? `已载入 ${fileName}` : '支持 UTF-8 Markdown，最大 256 KB。'}
+              {` · ${content.length.toLocaleString('zh-CN')} 字符`}
+            </small>
+          </div>
+        </label> : null}
         <fieldset className="field field-reset">
           <legend>谁能看到这条知识</legend>
           <div className="scope-options" role="radiogroup" aria-label="知识作用域">
@@ -397,13 +510,55 @@ function KnowledgeComposer({
         {scope === 'personal' ? (
           <label className="field">
             <span>归属成员</span>
-            <select value={nodeId} onChange={(event) => setNodeId(event.target.value)} required>
-              {state.nodes.map((node) => (
-                <option key={node.id} value={node.id}>
-                  {node.name} · {node.role}
-                </option>
-              ))}
-            </select>
+            <div className="knowledge-member-picker" ref={memberPickerRef}>
+              <button
+                type="button"
+                className="knowledge-member-select"
+                aria-label="归属成员"
+                aria-haspopup="listbox"
+                aria-expanded={memberPickerOpen}
+                onClick={() => setMemberPickerOpen((open) => !open)}
+                onKeyDown={handleMemberPickerKeyDown}
+              >
+                <span>{memberQuery ? `搜索：${memberQuery}` : selectedNode ? `${selectedNode.name} · ${selectedNode.role}` : '请选择成员'}</span>
+                <ChevronDown size={15} />
+              </button>
+              {memberPickerOpen ? (
+                <div className="knowledge-member-options" role="listbox" aria-label="归属成员选项">
+                  <input
+                    ref={memberKeyboardInput}
+                    className="knowledge-member-keyboard"
+                    value={memberQuery}
+                    onChange={(event) => setMemberQuery(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Escape') {
+                        setMemberPickerOpen(false);
+                        setMemberQuery('');
+                      }
+                    }}
+                    aria-label="输入关键词筛选归属成员"
+                    autoComplete="off"
+                  />
+                  {memberOptions.length > 0 ? memberOptions.map((node) => (
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={node.id === nodeId}
+                      className={node.id === nodeId ? 'is-selected' : ''}
+                      key={node.id}
+                      onClick={() => {
+                        setNodeId(node.id);
+                        setMemberPickerOpen(false);
+                        setMemberQuery('');
+                      }}
+                    >
+                      <strong>{node.name}</strong>
+                      <small>{node.role}{node.department ? ` · ${node.department}` : ''}</small>
+                    </button>
+                  )) : <span className="knowledge-member-empty">没有匹配的成员</span>}
+                </div>
+              ) : null}
+            </div>
             {selectedNode ? <small className="field-help">只有 {selectedNode.name} 可见。</small> : null}
           </label>
         ) : null}
@@ -418,13 +573,31 @@ function KnowledgeReader({
   state,
   onClose,
   onDelete,
+  onSynced,
 }: {
   doc: KnowledgeDoc;
   state: AppState;
   onClose: () => void;
   onDelete: () => void;
+  onSynced: (nextState: AppState) => void;
 }) {
   const owner = doc.ownerId ? state.nodes.find((node) => node.id === doc.ownerId) : null;
+  const [syncing, setSyncing] = useState(false);
+  const [syncError, setSyncError] = useState('');
+  async function handleSync() {
+    if (!doc.sourceUrl || syncing) return;
+    const token = window.prompt('如果文档是私有的，请输入语雀 Token。公开文档可直接点击确定。');
+    if (token === null) return;
+    setSyncing(true);
+    setSyncError('');
+    try {
+      onSynced(await syncKnowledge(doc.id, token.trim() || undefined));
+    } catch (error) {
+      setSyncError(error instanceof Error ? error.message : '同步失败，请重试。');
+    } finally {
+      setSyncing(false);
+    }
+  }
   return (
     <Modal
       open
@@ -446,6 +619,7 @@ function KnowledgeReader({
     >
       <div className="knowledge-reader-meta">
         <ScopeBadge scope={doc.scope} />
+        {doc.source === 'yuque' ? <span className="knowledge-source-badge">语雀文档</span> : null}
         <span className="knowledge-reader-owner">
           {doc.scope === 'global' ? (
             <>
@@ -468,6 +642,16 @@ function KnowledgeReader({
           <span key={tag}>#{tag}</span>
         ))}
       </div>
+      {doc.sourceUrl ? (
+        <div className="knowledge-source-line">
+          <Link size={14} />
+          <a href={doc.sourceUrl} target="_blank" rel="noreferrer">打开语雀原文</a>
+          <button type="button" className="text-button" onClick={() => void handleSync()} disabled={syncing}>
+            {syncing ? '同步中…' : '重新同步'}
+          </button>
+        </div>
+      ) : null}
+      {syncError ? <div className="form-error" role="alert">{syncError}</div> : null}
       <div className="doc-content">
         {doc.content.split(/\n{2,}/).map((paragraph, index) => (
           <p key={`${doc.id}-${index}`}>{paragraph}</p>

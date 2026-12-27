@@ -1,8 +1,8 @@
 # Hurricane · AI 公司工作台
 
-Hurricane 是一个可本地运行的「AI 公司」工作台。CEO 下达任务后，任务沿着 **CEO → 一级部门负责人 → 子部门负责人 → 员工** 的组织树逐级拆解；员工完成后，汇报逐级向上汇总。组织、任务、Skill、MCP、CLI、知识库、执行引擎和能力市场都保存在同一份本地状态里，并通过 SSE 实时推送到界面。
+Hurricane 是一个可本地运行的「AI 公司」工作台。给任意员工发消息，员工可以根据技能和知识直接回复，也可以请相关下属协助后汇总答复。组织、任务、能力分配和知识保存在本地，通过 SSE 推送到界面。能力市场实时查询 Ant ToolCenter。
 
-界面采用深色终端工作台风格：实色面板、细边框、小圆角、等宽标签，强调色为 PETRONAS 绿（`#00A19C`）。界面只保留必要的中文文案和产品 / 协议名。
+界面跟随系统的浅色或深色外观，采用工作台布局、可搜索的能力目录和卡片详情。macOS 在「系统设置 → 外观」选择「自动」后，页面会随系统昼夜切换，无需刷新。界面只保留必要的中文文案和产品 / 协议名。
 
 ## 预览
 
@@ -12,19 +12,20 @@ Hurricane 是一个可本地运行的「AI 公司」工作台。CEO 下达任务
 
 | 执行链路 | 成员的团队能力 |
 | --- | --- |
-| ![第一个任务完成](docs/screenshots/first-goal.png) | ![组织架构与下属能力](docs/screenshots/team-capabilities.png) |
+| ![第一个任务完成](docs/screenshots/first-goal.png) | ![组织架构与成员能力](docs/screenshots/team-capabilities.png) |
 
-更多初始状态截图（组织、任务、Skill、MCP、CLI、知识、执行引擎、市场、移动端）位于 [`docs/screenshots/`](docs/screenshots/)。
+旧版界面截图位于 [`docs/screenshots/`](docs/screenshots/)。
 
 ## 启动
 
 ```bash
-cd hurricane
-npm install
+cd Hurricane
+npm ci
 npm run dev
 ```
 
-- 前端：http://localhost:5173
+- 本机前端：http://127.0.0.1:5173
+- 内网访问：复制终端中「内网访问」一行的完整链接，包含 `/open/` 和后面的随机凭证。首次打开后浏览器会跳转到首页。
 - API：http://127.0.0.1:8787
 - 数据文件：`data/company.json`（可通过 `HURRICANE_DATA_FILE` 指定）
 
@@ -37,105 +38,105 @@ npm start
 
 生产模式下，Express 在 http://127.0.0.1:8787 同时托管 API 与 `dist/` 前端。
 
+### 内网访问
+
+`npm run dev` 和构建后的 `npm start` 默认开启内网入口。每次启动都会生成新链接，重启后请从终端重新复制。开发模式使用 5173 端口，生产模式默认使用 8787 端口（可用 `PORT` 指定）。本机地址无需凭证。
+
+程序优先使用解析到本机网卡的 Cloud IDE 域名，其他环境会选择第一个私有 IPv4 地址。没有合适地址或端口被占用时，终端会提示原因。访问设备需要能连通该内网地址及端口。
+
+**仅在可信内网使用。** 链接使用 HTTP，持有链接的人可以查看和修改工作区，也可以使用服务所在机器的账号查询能力市场、发送模型请求和消耗额度。请勿公开分享链接或启动日志。设置环境变量 `HURRICANE_LAN=0` 可关闭内网入口，例如 `HURRICANE_LAN=0 npm run dev`。
+
 运行测试：
 
 ```bash
 npm test
 ```
 
-重置工作区：点击左侧边栏底部的「重置工作区」，或调用 `POST /api/reset`。重置会清空当前的目标、成员、Skill、MCP、CLI、知识与市场配置，恢复为只有一位 CEO 的初始工作区。执行引擎回到默认的 DeepSeek Harness。API 服务重启时，未完成任务会被标记为失败并提示重新发起。
+重置工作区：点击左侧边栏底部的「重置工作区」，或调用 `POST /api/reset`。重置会清空当前的目标、成员、Skill、MCP、CLI、知识与市场配置，恢复为只有一位 CEO 的初始工作区。重置后优先使用本机检测到的 Codex，其次是 Claude Code。API 服务重启时，未完成任务会被标记为失败并提示重新发起。
 
-## 初始状态（schema 5）
+## 使用 Ant ToolCenter
+
+在能访问蚂蚁内网的电脑上运行 Hurricane。启动服务的进程需要能在 `PATH` 找到官方 `atc`，查询使用当前本机账号的权限。缺少 CLI 时，可从蚂蚁内部 npm 源安装 `@alipay/anttoolcenter`。如需登录，运行 `atc auth login`。仅限本机使用时，请设置 `HURRICANE_LAN=0`。
+
+打开「能力市场」可以预览 [Ant ToolCenter](https://antmcp.alipay.com/) 当前的结果，点击「浏览目录」进入对应页面搜索。MCP 和 CLI 支持翻页，每页 12 条。CLI 必须提供关键词，未输入时按热度搜索 `cli`。Skill 命令不支持页码，显示前 12 条，输入更具体的关键词可缩小范围。分类按钮仅筛选本页。其他手动登记的市场只保存地址。
+
+「分配」会在工作区记录成员与真实目录条目的关系，不下载软件、不修改本机 MCP 配置，也不申请新的权限。任务执行时，Hurricane 只向员工开放已全局添加的 MCP 和 CLI。查询失败会显示错误和重试入口，手工登记的本地命令仍可用。
+
+## 初始状态（schema 6）
 
 - 公司名称为「未命名公司」，只有一位占位 CEO：`待任命的 CEO`，职位 `首席执行官`，负责范围 `全公司`。
 - 公司名称与标语在 **公司总览页右上角的「公司信息」按钮** 中修改（也可调用 `PATCH /api/company`）；修改后会同步更新侧边栏和总览页标题。
 - **0** 个一级部门、子部门、员工、目标任务、动态、已安装 Skill、已安装 MCP 服务、已安装 CLI、个人 / 全局知识。
-- **全局执行引擎**：`company.defaultProviderId` 默认是 `deepseek-harness`（DeepSeek Harness）。预置的引擎模板还有 Claude Code、Codex、Gemini CLI、OpenCode；其中 DeepSeek Harness、Claude Code、Codex 的模板标记为已接入，Gemini CLI 和 OpenCode 待配置。同一个工作区同一时间只使用一个全局执行引擎。
-- 预置 4 个能力市场连接器、12 条 Skill 目录、6 条 MCP 目录、8 条 CLI 目录；目录是平台初始化配置，没有安装给任何成员。
-- 空组织时，`POST /api/tasks` 返回 400；界面上的「布置任务」会引导你先去组织架构添加成员。
-- 旧 schema 3 / 4 的数据会自动迁移到 schema 5（补上 CLI、把旧 `deepseek` 引擎映射成 DeepSeek Harness、移除每个节点上的旧引擎绑定）；schema 1 / 2 的旧演示快照会被替换为干净工作区。
+- **首选 Agent** 优先使用已保存且本机检测通过的选择，否则按 Codex、Claude Code 的顺序选取首个检测成功的命令。其他内置引擎仅支持检测。没有匹配项时显示「未检测到」，不覆盖原偏好。
+- 初始目录没有示例数据。进入市场或目录页面才会发起查询。
+- schema 3 至 5 首次迁移时先在原数据文件旁生成带时间戳的备份。迁移移除旧示例市场、预置目录及其分配记录，保留自定义 CLI、手动登记的市场、成员、任务和知识。schema 1 和 2 的旧演示快照仍会替换为干净工作区。
 
-> **当前仍是本地模拟运行时。** 所有任务都由 `demo-runtime` 在本地生成确定性的执行过程、结果和汇报；不会实际启动本机的 DeepSeek Harness / Claude Code / Codex，也不保存 API Key、Token 或登录凭据。引擎模板里的「已接入」表示本地模拟模板可用，不代表已经探测到真实 CLI。真实适配器入口见下方「扩展点」。
+## 发送任务
+
+1. 在运行服务的机器上安装并登录 Codex 或 Claude Code。进入「执行引擎」，选择首选 Agent，在「运行模型」下拉框中选择模型。Codex 列出本机配置的模型及本地缓存中可见的模型，Claude Code 提供 sonnet、opus、haiku。实际可用性取决于登录状态、账号权限和模型服务。
+2. 点击「布置任务」，选择员工并直接输入消息。Enter 发送，Shift + Enter 换行。也可以从「组织架构」选中员工后发起对话。
+3. 在同一个对话框查看协作进度、答复并追问。关闭弹窗后任务会继续执行，可以从「任务中心」重新打开对话。任务详情中可以选择任意已完成或失败的员工，直接与该员工继续对话，员工会保留原任务上下文。同一个发起人对话只保存一个根任务，后续消息会追加到该任务的对话记录中。模型最多携带本次对话最近 6 轮已完成的问答，每条问题和回答各取前 4000 个字符。
+4. 模型偏好按引擎保存，对工作区所有员工生效。任务和子任务沿用发送时选择的引擎及模型。最多同时运行 4 个主任务，同一对话一次处理一条消息。
+
+发送消息会将任务、相关人员资料、技能说明、知识和必要的对话记录交给所选模型服务处理，可能产生费用。一次委派可能涉及多次模型调用。模型请求超时为 120 秒。请确认数据适合发送给对应服务。
+
+员工可使用全局和个人技能。上传的 Markdown 从本地目录读取，市场技能通过 `atc skill add --dir` 下载到临时目录，只读取 `SKILL.md`，用完清理。每位员工的技能正文共用 48000 字符，每项最多 16000 字符。读取失败时会显示仅使用简介的提示。知识取最近 10 条，每条最多 6000 字符。任务执行时，员工可调用全局添加的 MCP 和 CLI，模型提示词会要求依据真实调用结果回答。未全局添加或未实际匹配到本机配置的能力不会注入任务。
 
 ## 核心模型
 
 ### 组织
 
-- **CEO**：负责人是整个公司，不归属某个部门。
-- **一级部门负责人**：CEO 的直属下属，必须填写负责的部门，例如 `产品部`。
-- **子部门负责人**：管理者的下属，可以继续设自己的子部门和下属。
-- **员工**：叶子成员，不负责部门；给员工添加第一个下属时，该员工会自动转为子部门负责人。
+- 添加员工时只需填写姓名和职位。CEO 可以直接带员工，也可以在新增或编辑成员时指定其负责的部门。
+- 首次为普通员工添加下属时，需要先填写该员工负责的部门。CEO 的直属员工成为一级部门负责人，部门内的员工成为子部门负责人。
+- 新员工自动归属直属上级负责的部门。上级部门更名后，直属员工的归属同步更新，已有子部门保留自己的名称。
+- CEO 和员工在拆解、执行或汇总任务时显示「忙碌」，其他时间显示「空闲」。
 - 组织树支持展开 / 收起、搜索、添加 / 编辑成员。
-- 成员资料的 **「职责 / 系统提示词」** 是多行文本字段，最多 8000 字，可以用多段文字定义这位成员能做什么、如何工作、交付标准与边界。组织树和成员档案只显示摘要；下达子任务时完整提示词会进入该成员的输入信息，不会变成长任务标题。
+- 成员资料的 **「职责 / 系统提示词」** 是多行文本字段，最多 8000 字，可以用多段文字定义这位成员能做什么、如何工作、交付标准与边界。组织树和成员档案只显示摘要；员工处理任务时会收到自己的职责说明。
 
 ### 团队能力与任务下达
 
-- 在组织架构里点击任意成员，右侧会显示该成员的 **能力配置** 入口（Skill / MCP / CLI / 知识）和 **布置任务** 按钮；任务对话框会自动预选当前成员，所以 CEO、管理者、普通员工都可以直接接到任务。
-- 若成员下面有人，右侧还会列出全部下属的 **下属能力**：每个人的可用 Skill、MCP、CLI 标签和可用数量，便于管理者判断谁适合承接什么。
-- 能力有三类安装范围：**全局**（全员可用）和 **个人**（只作用于指定成员）。Skill / MCP / CLI 在各自的目录中安装；知识库同样区分全局 / 个人。
+- 在组织架构里点击任意成员，右侧会显示该成员的 **能力配置** 入口（Skill / 知识）和 **布置任务** 按钮。点击「知识」会直接打开该成员的个人知识配置，并自动预选当前成员。
+- MCP 和 CLI 只支持全员共享。点击「添加」后，当前和以后加入的成员都能看到这项能力。移除会对全员生效。旧工作区里的个人记录会自动合并为全局记录，按目录 ID 去重，迁移前会自动备份。
+- 在「组织架构」中选中成员，点击「添加技能」或「Skill」。可搜索 Ant ToolCenter 和本地目录，也可以直接上传 UTF-8 编码的 `SKILL.md` 或其他 `.md` 文件，单文件最大 256 KB。上传后原文存入工作区，技能分配给当前成员。若名称与已有上传技能相同但内容不同，请填写新名称。
+- 「已配置」可查看全局和个人技能、移除个人技能。移除分配后，上传的技能仍可从目录复用。Skill 页面保留全局和个人分配，知识的范围也保持不变。
 
 ### 任务与执行链路
 
-- 任务可以下达给任意成员。该成员若有下属，任务会按照组织树继续向下拆解；叶子员工自己完成。
+- 任务可以下达给任意成员。有下属的员工自行决定是否需要协助。每次只能指派给直属下属，收到汇报后再生成最终答复。
 - 任务中心左栏显示所有任务（运行中优先），并显示当前运行中的任务数量、正在做事的成员数量。
 - 中间是这条任务的 **执行链路树**：谁把哪项任务分给了谁、谁负责、当前在哪一层、每个节点状态与汇报数。
 - 点击链路中的任一节点，右侧显示该节点的 **输入信息**（该成员收到的任务输入）、**输出信息**（执行结果）、上级链路与收到的下属汇报。
-- 给下属拆分任务时，输入会带上上级任务标题与根任务上下文，并补充该成员自己的职责和向上汇报人。
+- 下属收到具体子任务和上级提供的背景，按照自己的角色、技能和知识处理。
 - 任务中心详情区顶部有从根负责人到当前负责人的链路条，可以点击回看祖先节点。
 
-### 全局执行引擎
+### 自动检测本地 Agent
 
-- 执行引擎只在工作区配置一次：`POST /api/engine` 传入 `{ providerId }` 切换全局引擎，或 `POST /api/providers` 接入 / 配置引擎模板。
-- 执行引擎页显示当前全局引擎、可用模板与「设为全局引擎」操作；成员档案中不再单独设置引擎。
-- 当前仍是模拟运行时；切换引擎只影响后续任务读取到的 `provider` 元数据与展示。
+启动服务、进入「执行引擎」、点击「重新检测」或切换首选时，服务端会检查已知 Agent 的 CLI。搜索范围包括服务进程的 `PATH`、常用安装目录、NVM 版本目录和 macOS 的系统及用户应用目录。DeepSeek Harness 支持应用内置的 `Contents/Resources/runtime/cli/bin/dsh`，无需为此修改 shell 配置。
+
+- 检测结果显示名称、CLI 版本、来源和可执行文件路径。同一工具的多个副本只显示第一个通过版本检查的副本。
+- 无法找到可执行文件与版本查询失败会分别提示。安装或卸载后可点击「重新检测」。若修改了启动环境的 `PATH`，请从新终端重启服务。
+- 检测信息只在内存里保存。手动登记的配置单独展示，扫描不会执行表单中的命令或请求 API 地址。请勿在表单中填写密钥。
 
 ## 已实现的能力
 
-- **组织架构**：树形组织图、搜索、成员详情、能力入口、下属能力、给任意成员布置任务。
-- **任务**：任意成员接单、逐级拆解、并行执行、逐级汇报、完整任务树、链路、输入输出详情、失败恢复。
-- **Skill**：全局 / 个人安装与卸载；可搜索、按分类筛选的目录；预留 Skill 市场适配器。
-- **MCP**：独立目录、全局 / 个人安装与卸载；预留 MCP 市场适配器。
-- **CLI**：预置 8 个常用 CLI 工具并可登记自定义 CLI；全局 / 个人安装与卸载；只记录命令与安装关系，不执行命令。
-- **知识库**：全局 / 个人知识，新建、阅读、搜索、标签筛选、删除。
-- **能力市场**：4 个市场连接器，可接入新市场；市场适配器注册表可扩展。
+- **组织架构**：树形组织图、搜索、成员详情、成员能力入口、给任意成员布置任务。
+- **任务**：对话与追问、按需委派、逐级汇报、任务树、输入输出详情和失败提示。
+- **Skill、MCP 和 CLI** 支持远程搜索和按页筛选。Skill 可按人分配或全员共享，MCP 和 CLI 统一全员共享。
+- **知识库**：全局 / 个人知识，新建、阅读、搜索、删除。手工知识支持直接上传 Markdown 文件，语雀知识支持按地址同步文档，公开文档直接读取，私有文档可使用一次性 Token。
+- **能力市场** 通过本机官方 CLI 读取 Ant ToolCenter 目录。
 - **实时状态**：SSE 推送完整状态和任务快照。
 
 ## 三个扩展点
 
-### 1. 接入真实的 AI 执行引擎
+### 1. 执行引擎
 
-在 `server/adapters/runtime.js` 注册一个与 `demo-runtime` 同形的执行器：
+`server/local-agents.js` 管理受支持的命令和模型列表。`server/adapters/agent.js` 通过检测到的可执行文件调用指定模型，消息从标准输入传递。`server/agent-tasks.js` 按员工组装上下文、验证委派对象并根据下属结果发起汇总请求。手动登记的引擎只保存配置。
 
-```js
-registerRuntime('claude-code', {
-  async execute({ node, task, provider, goalTitle, kind, draft }) {
-    // 在这里调用真实的 CLI 或 API；kind 为 'summary' 时 draft 是已整理的汇报
-    const text = await runClaudeCode({ node, task, provider, goalTitle });
-    return {
-      text,
-      meta: { runtime: 'claude-code', provider: provider.id, model: provider.model, simulated: false },
-    };
-  },
-});
-```
+### 2. 市场查询
 
-然后把对应引擎模板的 `adapter` 改为 `claude-code`。编排、任务中心和输入 / 输出结构不需要改。
+`server/adapters/marketplace.js` 通过 `execFile` 运行固定的 `atc mcp|skill|cli search` 子命令。关键词独立传参，输出按字段白名单转换。查询结果不写入工作区，也不通过 SSE 广播。服务端只在内存中暂存最近 1200 个条目，供分配时按 ID 核验。服务重启或条目失效后，请刷新目录再分配。
 
-### 2. 接入新的 Skill / MCP 市场
-
-在 `server/adapters/marketplace.js` 注册一个市场适配器：
-
-```js
-registerMarketAdapter('my-market', {
-  label: 'My Market',
-  description: '从我的市场读取 Skill 与 MCP 目录',
-  supports: ['skills', 'mcp'],
-  async listSkills() { /* 返回与本地 catalog 同形的数据 */ },
-  async listMcpServers() { /* 同上 */ },
-});
-```
-
-之后在市场页「接入新市场」选择该适配器即可。当前远程目录读取仍是本地示例数据。
+在 Skill、MCP、CLI 的「全部目录」和「已添加」视图中，点击卡片查看说明、来源及可用的版本和标签。市场条目通过 `atc <类型> info`按需加载详情，也可打开官方详情页。上传的技能支持查看 Markdown 原文，本地 CLI 显示登记的命令。
 
 ### 3. 登记新的 CLI
 
@@ -145,21 +146,28 @@ registerMarketAdapter('my-market', {
 { "name": "ffmpeg", "command": "ffmpeg -i", "category": "媒体", "description": "处理音视频文件" }
 ```
 
-登记后会出现在 CLI 目录，可继续全局安装或安装给某个成员。CLI 的实际执行不在当前 Demo 范围内。
+登记后会出现在 CLI 目录并自动分配给全员。任务需要时，模型可以调用已在本机 PATH 中找到的登记 CLI。找不到对应可执行文件时会返回能力不可用，不能假称调用成功。
 
 ## 主要接口
 
 | 方法 | 路径 | 用途 |
 | --- | --- | --- |
-| GET | `/api/bootstrap` | 全量状态（schema 5） |
-| GET | `/api/events` | SSE 实时推送 |
+| GET | `/api/bootstrap` | 全量状态（schema 6） |
+| GET | `/api/stream` | SSE 实时推送 |
+| POST | `/api/marketplaces/antmcp/search` | 查询目录，示例 `{"kind":"mcp","query":"语雀","page":1}`，类型可选 `mcp`、`skill`、`cli` |
+| POST | `/api/marketplaces/detail` | 按 `{ kind, catalogId }` 查询最近搜索、本地登记或已添加的条目 |
 | POST | `/api/reset` | 重置到干净工作区 |
 | POST | `/api/nodes` | 添加成员 |
 | PATCH | `/api/nodes/:id` | 编辑成员 |
-| POST | `/api/tasks` | 下达任务，`{ title, brief, priority, nodeId? }`；`nodeId` 可为任意成员，缺省为 CEO |
-| POST | `/api/engine` | 切换全局引擎，`{ providerId }` |
+| POST | `/api/tasks` | 发送 `{ message, nodeId?, threadId? }`，缺省负责人为 CEO。`threadId` 可传根任务或任意员工任务 ID，继续对应员工的上下文 |
+| POST | `/api/engine/detect` | 传入空 JSON 对象，重新检测并返回工作区状态 |
+| POST | `/api/engine` | 保存首选 Agent 和运行模型 `{ providerId, model? }` |
 | POST | `/api/providers` | 接入 / 配置执行引擎模板 |
-| POST | `/api/skills/install` · `/api/mcp/install` · `/api/cli/install` | 全局 / 个人安装能力 |
+| POST | `/api/skills/install` | 全局或个人分配技能 |
+| POST | `/api/skills/upload` | 上传并分配技能，传入 `{ nodeId, filename, content, name? }` |
+| POST | `/api/knowledge` | 新增手工知识或语雀知识，语雀传入 `{ source: "yuque", sourceUrl, yuqueToken?, scope, nodeId? }` |
+| POST | `/api/knowledge/:id/sync` | 重新同步语雀知识，可传入本次使用的 `{ yuqueToken? }` |
+| POST | `/api/mcp/install` · `/api/cli/install` | 传入 `{ catalogId }` 为全员添加，不接受个人分配 |
 | POST | `/api/cli/catalog` | 登记自定义 CLI |
 
 其余能力接口（知识、市场、卸载等）见 `server/index.js`。
@@ -170,32 +178,27 @@ registerMarketAdapter('my-market', {
 hurricane/
 ├─ server/
 │  ├─ index.js              Express API、SSE、静态托管
-│  ├─ orchestrator.js       目标拆解、子任务输入、逐级执行、汇报汇总
-│  ├─ seed.js               干净初始化（schema 5）、迁移与目录预设
+│  ├─ local-agents.js       本机 Agent 发现、版本校验和首选项解析
+│  ├─ orchestrator.js       任务记录、状态和中断恢复
+│  ├─ agent-tasks.js        员工上下文、按需委派和结果汇总
+│  ├─ seed.js               干净初始化（schema 6）、迁移与目录预设
 │  ├─ store.js              本地 JSON 持久化（原子写入 + 损坏备份）
 │  └─ adapters/
-│     ├─ runtime.js         执行引擎适配器注册表（默认 demo-runtime）
-│     └─ marketplace.js     Skill / MCP 市场适配器注册表
+│     ├─ agent.js           模型调用和技能文档读取
+│     └─ marketplace.js     Ant ToolCenter 查询与结果转换
 ├─ src/
 │  ├─ App.tsx               哈希路由、侧边栏、SSE 连接与全局状态
 │  ├─ pages/                总览、组织、任务、Skill、MCP、CLI、知识、引擎、市场
 │  ├─ components/           Modal、GoalComposer、OrgTree、EventFeed、UI 组件
 │  ├─ lib/                  API 封装、格式化、组织树索引、能力计算
 │  ├─ styles.css            基础布局与组件样式
-│  └─ terminal.css          深色终端风皮肤
-└─ data/company.json        运行期数据（当前已重置为初始状态）
+│  ├─ terminal.css          终端布局与深色主题
+│  └─ light.css             系统浅色外观适配
+└─ data/company.json        运行期数据
 ```
 
-## 验证记录
+## 验证
 
-- `npm test`：8 / 8 通过（干净工作区、旧 schema 重置、schema 3/4→5 迁移、CEO 链式拆解与汇报、给部门负责人下任务、给叶子员工直接布置任务、长职责提示词进入子任务输入且标题保持简短）。
-- `npm run build`：TypeScript 检查与 Vite 构建通过。
-- Playwright 端到端（本机 Chrome）：
-  - 干净工作区总览只有 1 位 CEO、0 部门 / 任务；默认全局引擎是 DeepSeek Harness。
-  - 搭建 `产品部 → 体验设计组 → 交互设计师` 与直属员工，给部门安装全局 Skill、给设计负责人安装个人 MCP / CLI，组织页能列出 3 位下属的全部能力标签。
-  - 从部门负责人的右侧「布置任务」预选当前成员，下达任务后 4 个节点全部完成；点击末级员工能看到 `陈溪 → 白弦 → 许愿` 的完整链路、任务输入与结果输出。
-  - 执行引擎页切换 Codex 再切回 DeepSeek Harness，API 的 `company.defaultProviderId` 同步变化。
-  - 所有页面在 1440 / 390 宽度下无横向溢出。
-- 当前工作区已重置为干净初始化状态。
-
-> 数据文件会随操作变化。`npm test` 使用独立的 fixture，不会改动当前工作区；浏览器 / API 流程结束后请调用 `POST /api/reset` 或点击「重置工作区」。
+- `npm test` 使用独立测试数据，覆盖引擎检测、模型列表、目录转换、错误处理、工作区迁移、员工直接回答、委派校验、汇总和追问。
+- `npm run build` 执行 TypeScript 检查和 Vite 构建。
+- 需要测试实际模型时，设置独立的 `HURRICANE_DATA_FILE` 和端口，避免修改正在使用的工作区。

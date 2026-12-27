@@ -24,28 +24,25 @@ function globalFirst<T extends { scope: 'global' | 'personal' }>(items: T[]): T[
 export function getEffectiveCapabilities(state: AppState, nodeId: string): EffectiveCapabilities {
   return {
     skills: globalFirst(state.skills.filter((item) => item.scope === 'global' || item.ownerId === nodeId)),
-    mcp: globalFirst(state.mcpServers.filter((item) => item.scope === 'global' || item.ownerId === nodeId)),
-    cli: globalFirst(state.cliTools.filter((item) => item.scope === 'global' || item.ownerId === nodeId)),
+    mcp: state.mcpServers,
+    cli: state.cliTools,
     knowledge: globalFirst(
       state.knowledge.filter((item) => item.scope === 'global' || item.ownerId === nodeId),
     ),
   };
 }
 
-export function capabilityTotal(capabilities: EffectiveCapabilities): number {
+export function memberCapabilityTotal(capabilities: EffectiveCapabilities): number {
   return (
     capabilities.skills.length +
-    capabilities.mcp.length +
-    capabilities.cli.length +
     capabilities.knowledge.length
   );
 }
 
-/** Compact labels of a member's tools, useful in a manager's team overview. */
+/** Compact labels of a member's skills and knowledge, useful in a manager's team overview. */
 export function capabilityLabels(capabilities: EffectiveCapabilities): string[] {
   return [
     ...capabilities.skills.map((item) => item.name),
-    ...capabilities.mcp.map((item) => item.name),
-    ...capabilities.cli.map((item) => item.name),
+    ...capabilities.knowledge.map((item) => item.title),
   ];
 }

@@ -20,22 +20,20 @@ export function saveState(state) {
 
 export function loadState() {
   if (fs.existsSync(DATA_FILE)) {
+    const raw = fs.readFileSync(DATA_FILE, 'utf8');
+    let parsed;
     try {
-      const parsed = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
-      const migrated = migrateState(parsed);
-      if (migrated) {
-        if (migrated !== parsed) saveState(migrated);
-        return migrated;
-      }
-      // Unknown schema: keep the old file as a backup and start clean.
-      fs.renameSync(DATA_FILE, `${DATA_FILE}.backup-${Date.now()}`);
+      parsed = JSON.parse(raw);
     } catch (error) {
-      console.warn(`[hurricane] Could not read data file, reseeding: ${error.message}`);
-      try {
-        fs.renameSync(DATA_FILE, `${DATA_FILE}.backup-${Date.now()}`);
-      } catch {
-        // ignore backup failure
-      }
+      console.warn(`[hurricane] Invalid data file, backing up: ${error.message}`);
+    }
+    const migrated = migrateState(parsed);
+    if (migrated && migrated === parsed) return migrated;
+    // A failed backup or migration write must never reset the working file.
+    fs.copyFileSync(DATA_FILE, `${DATA_FILE}.backup-${Date.now()}`, fs.constants.COPYFILE_EXCL);
+    if (migrated) {
+      saveState(migrated);
+      return migrated;
     }
   }
   const fresh = createInitialState();

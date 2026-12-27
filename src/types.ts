@@ -24,18 +24,23 @@ export interface Provider {
   name: string;
   vendor: string;
   model: string;
+  models?: string[];
   transport: 'cli' | 'api';
   command: string;
   endpoint: string;
   description: string;
   accent: string;
   mark: string;
-  configured: boolean;
-  credentialConfigured: boolean;
+  installation: {
+    path: string;
+    version: string;
+    source: 'app' | 'cli';
+  } | null;
   adapter: string;
 }
 
 export interface CatalogSkill {
+  version?: string;
   id: string;
   name: string;
   category: string;
@@ -56,6 +61,9 @@ export interface KnowledgeDoc {
   id: string;
   title: string;
   type: 'note' | 'doc';
+  source?: 'manual' | 'yuque';
+  sourceUrl?: string;
+  syncedAt?: string;
   scope: Scope;
   ownerId: string | null;
   summary: string;
@@ -79,24 +87,26 @@ export interface Marketplace {
 }
 
 export interface McpCatalogItem {
+  version?: string;
   id: string;
   name: string;
   category: string;
   icon: string;
   sourceId: string;
   description: string;
-  tools: number;
+  tools?: number;
 }
 
 export interface InstalledMcp extends McpCatalogItem {
   catalogId: string;
   id: string;
-  scope: Scope;
-  ownerId: string | null;
+  scope: 'global';
+  ownerId: null;
   installedAt: string;
 }
 
 export interface CliCatalogItem {
+  version?: string;
   id: string;
   name: string;
   category: string;
@@ -109,12 +119,18 @@ export interface CliCatalogItem {
 export interface InstalledCli extends CliCatalogItem {
   catalogId: string;
   id: string;
-  scope: Scope;
-  ownerId: string | null;
+  scope: 'global';
+  ownerId: null;
   installedAt: string;
 }
 
 export interface Task {
+  threadId?: string;
+  turnId?: string;
+  providerId?: string;
+  model?: string;
+  summaryOnlySkills?: string[];
+  messages?: ChatMessage[];
   id: string;
   parentId: string | null;
   rootId: string;
@@ -130,6 +146,12 @@ export interface Task {
   completedAt: string | null;
   result: string | null;
   error?: string;
+}
+
+export interface ChatMessage {
+  role: 'user' | 'assistant';
+  content: string;
+  createdAt: string;
 }
 
 export interface ActivityEvent {
@@ -167,6 +189,11 @@ export interface AppState {
   company: Company;
   nodes: OrgNode[];
   providers: Provider[];
+  agentScan: {
+    checkedAt: string;
+    missing: string[];
+    failed: string[];
+  };
   skillCatalog: CatalogSkill[];
   skills: InstalledSkill[];
   knowledge: KnowledgeDoc[];
@@ -182,16 +209,15 @@ export interface AppState {
     version: string;
     demo: boolean;
     runtimeMode: string;
-    speed: number;
     serverTime: string;
+    revision: number;
   };
   runtimeAdapters: RuntimeAdapterMeta[];
   marketplaceAdapters: MarketAdapterMeta[];
 }
 
 export interface GoalPrefill {
-  title?: string;
-  brief?: string;
+  threadId?: string;
   nodeId?: string;
 }
 

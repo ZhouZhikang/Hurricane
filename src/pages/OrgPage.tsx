@@ -2,27 +2,24 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   ArrowUpRight,
   BookOpenText,
-  Building2,
-  Check,
   ChevronDown,
   ChevronUp,
   Pencil,
-  Plug,
   Plus,
   Search,
   Send,
   Sparkles,
-  SquareTerminal,
-  Users,
   X,
 } from 'lucide-react';
 import type { AppState, OrgNode } from '../types';
 import type { AppActions } from '../lib/actions';
+import { MemberSkills } from '../components/MemberSkills';
+import { KnowledgeComposer } from './KnowledgePage';
 import { OrgTree } from '../components/OrgTree';
 import { Modal } from '../components/Modal';
-import { Avatar, EmptyState } from '../components/ui';
+import { Avatar, EmptyState, MemberStatus } from '../components/ui';
 import { buildOrgIndex, collectSubtreeIds, countOrgMatches, treeTypeCounts } from '../lib/org';
-import { capabilityLabels, capabilityTotal, getEffectiveCapabilities } from '../lib/capabilities';
+import { getEffectiveCapabilities } from '../lib/capabilities';
 import { createNode, patchNode } from '../lib/api';
 import { isActiveStatus, nodeTypeLabel, summarizeDuty } from '../lib/format';
 
@@ -40,22 +37,13 @@ type NodeFormInput = {
   parentDepartment?: string;
 };
 
-function departmentFieldHint(isEdit: boolean, editingType: OrgNode['type'] | undefined, parentIsCeo: boolean): string {
-  if (isEdit) {
-    return editingType === 'lead'
-      ? '子部门归属当前上级，可继续加下属。'
-      : '一级部门向 CEO 汇报，可继续设子部门。';
-  }
-  return parentIsCeo
-    ? '该成员将担任一级部门负责人。'
-    : '新子部门归当前负责人管理。';
-}
-
 export function OrgPage({ state, actions }: PageProps) {
   const index = useMemo(() => buildOrgIndex(state.nodes), [state.nodes]);
   const [selectedId, setSelectedId] = useState(state.company.ceoId);
   const [search, setSearch] = useState('');
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [skillsOpen, setSkillsOpen] = useState(false);
+  const [knowledgeOpen, setKnowledgeOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
 
@@ -82,19 +70,17 @@ export function OrgPage({ state, actions }: PageProps) {
   const caps = getEffectiveCapabilities(state, selected.id);
   const descendantIds = collectSubtreeIds(index, selected.id).filter((id) => id !== selected.id);
   const descendants = descendantIds.map((id) => index.byId.get(id)).filter((node): node is OrgNode => Boolean(node));
-  const activeTaskCount = state.tasks.filter((task) => task.nodeId === selected.id && isActiveStatus(task.status)).length;
+  const activeTaskCount = state.tasks.filter((task) => task.nodeId === selected.id && task.status !== 'queued' && isActiveStatus(task.status)).length;
   const selectedDutyFull =
     selected.unit ||
     (isSelectedCeo ? '负责整个公司的组织与经营' : isSelectedLeaf ? '完成上级安排的交付工作' : `负责${selected.department}的团队与交付`);
   const selectedDuty = summarizeDuty(selectedDutyFull, '', 96);
-  const selectedScope = isSelectedCeo ? '全公司' : isSelectedLeaf ? '不负责部门' : selected.department || '待设部门';
+  const selectedScope = isSelectedCeo ? '全公司' : selected.department;
   const personalCount = (items: { scope: 'global' | 'personal'; ownerId: string | null }[]) =>
     items.filter((item) => item.scope === 'personal' && item.ownerId === selected.id).length;
   const capabilityEntries = [
-    { label: 'Skill', count: caps.skills.length, personal: personalCount(caps.skills), path: '/skills', Icon: Sparkles },
-    { label: 'MCP', count: caps.mcp.length, personal: personalCount(caps.mcp), path: '/mcp', Icon: Plug },
-    { label: 'CLI', count: caps.cli.length, personal: personalCount(caps.cli), path: '/cli', Icon: SquareTerminal },
-    { label: '知识', count: caps.knowledge.length, personal: personalCount(caps.knowledge), path: '/knowledge', Icon: BookOpenText },
+    { label: 'Skill', count: caps.skills.length, personal: personalCount(caps.skills), path: null, Icon: Sparkles },
+    { label: '知识', count: caps.knowledge.length, personal: personalCount(caps.knowledge), path: null, Icon: BookOpenText },
   ];
 
   const collapseAll = () => setCollapsed(new Set(state.nodes.map((node) => node.id)));
@@ -137,7 +123,7 @@ export function OrgPage({ state, actions }: PageProps) {
       });
       actions.toast(
         created.type === 'employee'
-          ? `${created.name} 已加入 ${selected.name} 的团队`
+          ? `${created.name} 已加入${created.department || '团队'}`
           : `${created.name} 已就任${nodeTypeLabel[created.type]}，负责${created.department}`,
       );
     }
@@ -148,15 +134,9 @@ export function OrgPage({ state, actions }: PageProps) {
       <header className="page-head">
         <div>
           <h1 className="page-title">
-            谁在负责，<span className="accent-serif">一目了然。</span>
+            组织架构
           </h1>
-          <p className="page-sub">CEO 负责公司，管理者负责部门，只有员工不负责部门。</p>
-        </div>
-        <div className="page-head-actions">
-          <button type="button" className="btn btn-primary" onClick={() => actions.openGoal()}>
-            <Send size={16} />
-            布置任务
-          </button>
+          <p className="page-sub">添加员工时部门可留空，首次为该员工添加下属时再设置。</p>
         </div>
       </header>
 
@@ -213,11 +193,6 @@ export function OrgPage({ state, actions }: PageProps) {
             onSelect={setSelectedId}
             onToggle={toggleNode}
           />
-
-          <footer className="tree-footer">
-            <span><span className="legend-dot legend-lime" /> 在线成员</span>
-            <span><span className="legend-dot legend-working" /> 正在执行任务</span>
-          </footer>
         </section>
 
         <aside className="card inspector" aria-label="成员详情">
@@ -235,25 +210,17 @@ export function OrgPage({ state, actions }: PageProps) {
                 <span className="unit-label">职责</span>
                 <span className="unit-text">{selectedDuty}</span>
               </span>
-              <span className="unit-line"><span className="unit-label">负责</span>{selectedScope}</span>
+              {selected.type === 'lead' && parent?.department ? (
+                <span className="unit-line"><span className="unit-label">所属</span>{parent.department}</span>
+              ) : null}
+              {selectedScope ? (
+                <span className="unit-line"><span className="unit-label">{isSelectedLeaf ? '所属' : '负责'}</span>{selectedScope}</span>
+              ) : null}
             </div>
           </div>
 
-          <div className="inspector-statusline">
-            <span className={`status-badge ${selected.status === 'working' ? 'tone-lime' : 'tone-neutral'}`}>
-              <span className="status-dot" />
-              {selected.status === 'working' ? '正在执行任务' : '在线待命'}
-            </span>
-            <span className="status-sep" />
-            <span className="reporting">
-              {parent ? (
-                <button type="button" className="reporting-link" onClick={() => setSelectedId(parent.id)}>
-                  汇报给 <Avatar node={parent} size="xs" /> {parent.name}
-                </button>
-              ) : (
-                '直接向创始人汇报'
-              )}
-            </span>
+          <div className="inspector-statusline" aria-live="polite">
+            <MemberStatus status={selected.status} />
           </div>
 
           <div className="inspector-actions">
@@ -295,7 +262,9 @@ export function OrgPage({ state, actions }: PageProps) {
               <div>
                 <h3>能力配置</h3>
               </div>
-              <span className="helper-text">全局共享 · 个人专属</span>
+              <button type="button" className="text-button" onClick={() => setSkillsOpen(true)}>
+                添加技能 <Plus size={14} />
+              </button>
             </div>
             <div className="capability-links">
               {capabilityEntries.map(({ label, count, personal, path, Icon }) => (
@@ -303,7 +272,7 @@ export function OrgPage({ state, actions }: PageProps) {
                   type="button"
                   key={label}
                   className="capability-link"
-                  onClick={() => actions.navigate(path)}
+                    onClick={() => path ? actions.navigate(path) : label === '知识' ? setKnowledgeOpen(true) : setSkillsOpen(true)}
                 >
                   <span className="capability-link-icon"><Icon size={15} /></span>
                   <span className="capability-link-main">
@@ -320,49 +289,26 @@ export function OrgPage({ state, actions }: PageProps) {
             </div>
           </section>
 
-          {descendants.length > 0 ? (
-            <section className="inspector-section team-ability-section">
-              <div className="section-heading">
-                <div>
-                  <h3>下属能力 <span className="count-pill">{descendants.length}</span></h3>
-                </div>
-                <button type="button" className="text-button" onClick={() => setAddOpen(true)}>
-                  添加下属 <Plus size={14} />
-                </button>
-              </div>
-              <p className="helper-text">按 Skill、MCP、CLI 快速判断谁能承接任务。</p>
-              <div className="team-ability-list">
-                {descendants.map((member) => {
-                  const memberCaps = getEffectiveCapabilities(state, member.id);
-                  const labels = capabilityLabels(memberCaps);
-                  return (
-                    <button
-                      type="button"
-                      key={member.id}
-                      className="team-ability-row"
-                      onClick={() => setSelectedId(member.id)}
-                    >
-                      <Avatar node={member} size="xs" />
-                      <span className="team-ability-main">
-                        <strong>{member.name}<small>{member.role}</small></strong>
-                        <span className="team-ability-tags">
-                          {labels.length > 0 ? labels.slice(0, 4).map((label, labelIndex) => (
-                            <span className="team-ability-tag" key={`${member.id}-${label}-${labelIndex}`}>{label}</span>
-                          )) : <span className="team-ability-tag is-empty">暂无工具</span>}
-                          {labels.length > 4 ? <span className="team-ability-more">+{labels.length - 4}</span> : null}
-                        </span>
-                      </span>
-                      <span className="team-ability-total" title="可用能力总数">{capabilityTotal(memberCaps)}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-          ) : null}
-
         </aside>
       </div>
 
+      {skillsOpen && (
+        <MemberSkills key={selected.id} state={state} node={selected} actions={actions} onClose={() => setSkillsOpen(false)} />
+      )}
+      {knowledgeOpen ? (
+        <KnowledgeComposer
+          key={selected.id}
+          state={state}
+          initialNodeId={selected.id}
+          defaultScope="personal"
+          onClose={() => setKnowledgeOpen(false)}
+          onDone={(nextState, message) => {
+            actions.updateState(nextState);
+            actions.toast(message);
+            setKnowledgeOpen(false);
+          }}
+        />
+      ) : null}
       {addOpen ? (
         <NodeFormModal
           mode="add"
@@ -375,6 +321,8 @@ export function OrgPage({ state, actions }: PageProps) {
         <NodeFormModal
           mode="edit"
           initial={selected}
+          parent={parent}
+          hasReports={directChildren.length > 0}
           onClose={() => setEditOpen(false)}
           onSubmit={(input) => submitNodeForm('edit', input)}
         />
@@ -387,38 +335,31 @@ function NodeFormModal({
   mode,
   parent,
   initial,
+  hasReports = false,
   onClose,
   onSubmit,
 }: {
   mode: 'add' | 'edit';
   parent?: OrgNode;
   initial?: OrgNode;
+  hasReports?: boolean;
   onClose: () => void;
   onSubmit: (input: NodeFormInput) => Promise<void>;
 }) {
   const [name, setName] = useState(mode === 'edit' && initial ? initial.name : '');
   const [role, setRole] = useState(mode === 'edit' && initial ? initial.role : '');
-  const [department, setDepartment] = useState(mode === 'edit' && initial ? initial.department : '');
+  const originalDepartment = initial && initial.type !== 'employee' ? initial.department : '';
+  const [department, setDepartment] = useState(originalDepartment);
   const [unit, setUnit] = useState(mode === 'edit' && initial ? initial.unit : '');
-  const [appointment, setAppointment] = useState<'employee' | 'subdepartment'>('employee');
   const [parentDepartment, setParentDepartment] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const editingNode = mode === 'edit' ? initial : undefined;
   const isEdit = Boolean(editingNode);
-  const parentIsCeo = !isEdit && parent?.type === 'ceo';
-  const parentIsLeaf = !isEdit && parent?.type === 'employee';
-  const parentIsManager = Boolean(parent && !parentIsCeo && parent.type !== 'employee');
-  const showDepartmentField = isEdit
-    ? editingNode?.type === 'dept' || editingNode?.type === 'lead'
-    : parentIsCeo || (parentIsManager && appointment === 'subdepartment');
-  const departmentFieldLabel = isEdit
-    ? editingNode?.type === 'lead'
-      ? '负责子部门'
-      : '负责部门'
-    : parentIsCeo
-      ? '负责部门'
-      : '负责子部门';
+  const needsParentDepartment = !isEdit && parent?.type === 'employee';
+  const showDepartmentField = !needsParentDepartment && editingNode?.type !== 'ceo';
+  const departmentFieldLabel = parent?.type === 'ceo' ? '负责部门' : '负责子部门';
+  const inherited = parent?.type === 'dept' || parent?.type === 'lead' ? parent.department : '';
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -426,34 +367,22 @@ function NodeFormModal({
       setError('请填写成员姓名和职位。');
       return;
     }
-    if (!isEdit && parentIsCeo && !department.trim()) {
-      setError('请填写这位部门负责人管理的部门名称。');
+    if (needsParentDepartment && !parentDepartment.trim()) {
+      setError(`请先填写 ${parent.name} 负责的部门。`);
       return;
     }
-    if (!isEdit && parentIsManager && appointment === 'subdepartment' && !department.trim()) {
-      setError('请填写新子部门的名称。');
-      return;
-    }
-    if (!isEdit && parentIsLeaf && !parentDepartment.trim()) {
-      setError(`请填写 ${parent?.name ?? '这位成员'} 负责的子部门名称。`);
-      return;
-    }
-    if (isEdit && showDepartmentField && !department.trim()) {
-      setError('负责部门不能为空。');
+    if (showDepartmentField && hasReports && !department.trim()) {
+      setError('已有下属，不能清空负责部门。');
       return;
     }
     setSubmitting(true);
     setError(null);
     try {
       const payload: NodeFormInput = { name: name.trim(), role: role.trim(), unit: unit.trim() };
-      if (isEdit) {
-        if (showDepartmentField) payload.department = department.trim();
-      } else if (parentIsCeo) {
+      if (needsParentDepartment) payload.parentDepartment = parentDepartment.trim();
+      if (showDepartmentField && department.trim() !== originalDepartment) {
         payload.department = department.trim();
-      } else if (parent) {
-        payload.appointment = appointment;
-        if (appointment === 'subdepartment') payload.department = department.trim();
-        if (parentIsLeaf) payload.parentDepartment = parentDepartment.trim();
+        if (!isEdit && parent?.type !== 'ceo') payload.appointment = 'subdepartment';
       }
       await onSubmit(payload);
       onClose();
@@ -470,13 +399,13 @@ function NodeFormModal({
       onClose={onClose}
       title={editingNode ? '编辑成员资料' : `添加下属${parent ? `到 ${parent.name}` : ''}`}
       subtitle={
-        isEdit
-          ? '修改成员资料，不会影响历史任务与汇报。'
-          : parentIsCeo
-            ? '每位直属下属负责一个一级部门，部门下可继续拆分。'
-            : parentIsLeaf
-              ? `添加后，${parent?.name} 将转为管理者，负责下面的子部门。`
-              : '新增一位员工，或设置一位子部门负责人。'
+        needsParentDepartment
+          ? `先为 ${parent.name} 设置负责的部门，新员工将自动加入该部门。`
+          : inherited
+            ? `所属部门为「${inherited}」，由上级决定。`
+            : isEdit
+              ? '修改成员资料，不会影响历史任务。'
+              : '员工直属 CEO，首次带下属时再设置部门即可。'
       }
       size="md"
       footer={
@@ -491,6 +420,21 @@ function NodeFormModal({
       }
     >
       <form id="node-form" className="form-stack" onSubmit={handleSubmit}>
+        {needsParentDepartment ? (
+          <label className="field">
+            <span>{parent.name} 负责的{parent.department ? '子部门' : '部门'} <small>必填</small></span>
+            <input
+              type="text"
+              value={parentDepartment}
+              onChange={(event) => setParentDepartment(event.target.value)}
+              placeholder={parent.department ? '例如：视觉设计组' : '例如：产品部'}
+              maxLength={60}
+              required
+              autoFocus
+            />
+            {parent.department ? <small className="field-help">新子部门归属「{parent.department}」。</small> : null}
+          </label>
+        ) : null}
         <div className="form-row">
           <label className="field">
             <span>姓名</span>
@@ -501,7 +445,7 @@ function NodeFormModal({
               placeholder="例如：沈知白"
               maxLength={24}
               required
-              autoFocus
+              autoFocus={!needsParentDepartment}
             />
           </label>
           <label className="field">
@@ -516,81 +460,19 @@ function NodeFormModal({
             />
           </label>
         </div>
-        {!isEdit && parentIsCeo ? (
-          <div className="form-note">
-            <span>组织规则</span>
-            <strong>直属下属即一级部门负责人</strong>
-            <small>一人对应一个部门，部门可继续拆分子部门。</small>
-          </div>
-        ) : null}
-        {!isEdit && parentIsManager ? (
-          <div className="field">
-            <span>新增身份</span>
-            <div className="scope-options" role="radiogroup" aria-label="新增成员身份">
-              <label className={`scope-option ${appointment === 'employee' ? 'is-selected' : ''}`}>
-                <input
-                  type="radio"
-                  name="appointment"
-                  value="employee"
-                  checked={appointment === 'employee'}
-                  onChange={() => setAppointment('employee')}
-                />
-                <span className="scope-option-icon"><Users size={18} /></span>
-                <span className="scope-option-copy">
-                  <strong>员工</strong>
-                  <small>不负责部门</small>
-                </span>
-                {appointment === 'employee' ? <Check size={16} /> : null}
-              </label>
-              <label className={`scope-option ${appointment === 'subdepartment' ? 'is-selected' : ''}`}>
-                <input
-                  type="radio"
-                  name="appointment"
-                  value="subdepartment"
-                  checked={appointment === 'subdepartment'}
-                  onChange={() => setAppointment('subdepartment')}
-                />
-                <span className="scope-option-icon"><Building2 size={18} /></span>
-                <span className="scope-option-copy">
-                  <strong>子部门负责人</strong>
-                  <small>负责新子部门，可继续设下属</small>
-                </span>
-                {appointment === 'subdepartment' ? <Check size={16} /> : null}
-              </label>
-            </div>
-          </div>
-        ) : null}
-        {!isEdit && parentIsLeaf ? (
-          <>
-            <div className="form-note">
-              <span>负责人变更</span>
-              <strong>{parent?.name} 将转为管理者</strong>
-              <small>添加后，这位成员会负责下面的子部门。</small>
-            </div>
-            <label className="field">
-              <span>{parent?.name} 负责的子部门 <small>必填</small></span>
-              <input
-                type="text"
-                value={parentDepartment}
-                onChange={(event) => setParentDepartment(event.target.value)}
-                placeholder="例如：视觉设计组"
-                maxLength={40}
-              />
-            </label>
-          </>
-        ) : null}
         {showDepartmentField ? (
           <label className="field">
-            <span>{departmentFieldLabel} <small>必填</small></span>
+            <span>{departmentFieldLabel} <small>{hasReports ? '必填' : '可选'}</small></span>
             <input
               type="text"
               value={department}
               onChange={(event) => setDepartment(event.target.value)}
               placeholder={departmentFieldLabel === '负责部门' ? '例如：商业化部' : '例如：视觉设计组'}
-              maxLength={40}
+              maxLength={60}
+              required={hasReports}
             />
             <small className="field-help">
-              {departmentFieldHint(isEdit, editingNode?.type, parentIsCeo)}
+              {hasReports ? '更名后，直属员工的所属部门将同步更新。' : '填写后，该成员将担任负责人。普通员工留空即可。'}
             </small>
           </label>
         ) : null}
@@ -606,24 +488,11 @@ function NodeFormModal({
           />
           <div className="prompt-meta">
             <small className="field-help">
-              可作为这位成员的职责说明与系统提示词：定义他能做什么、如何拆解任务、交付标准与边界。内容会随任务传给下属。
+              可作为这位成员的职责说明与系统提示词：定义他能做什么、如何拆解任务、交付标准与边界。员工处理任务时会参考这些内容。
             </small>
             <small className="prompt-count">{unit.length.toLocaleString('zh-CN')} / 8,000</small>
           </div>
         </label>
-        {editingNode ? (
-          <div className="form-note">
-            <span>成员类型</span>
-            <strong>{editingNode ? nodeTypeLabel[editingNode.type] : ''}</strong>
-            <small>
-              {editingNode.type === 'ceo'
-                ? 'CEO 负责公司，不单独设部门。'
-                : editingNode.type === 'employee'
-                  ? '员工不负责部门；添加下属后会转为负责人。'
-                  : '可直接修改负责部门。'}
-            </small>
-          </div>
-        ) : null}
         {error ? <div className="form-error" role="alert">{error}</div> : null}
       </form>
     </Modal>

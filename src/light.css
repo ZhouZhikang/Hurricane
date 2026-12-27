@@ -1,0 +1,87 @@
+/* Follow the OS at first paint and on live appearance changes. */
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --bg: #fff;
+    --surface: #fff;
+    --surface-2: #f5f7f9;
+    --surface-3: #e9eff3;
+    --text: #15212b;
+    --text-soft: #324353;
+    --muted: #4c6071;
+    --faint: #5c6b79;
+    --border: #dce3e9;
+    --border-strong: #b7c4ce;
+    --lime: #006e6a;
+    --lime-soft: #e4f5f3;
+    --lime-border: #a1d8d3;
+    --blue: #205c99;
+    --violet: #6846a1;
+    --amber: #8a5509;
+    --red: #b12e35;
+    --green: #246843;
+  }
+
+  * { scrollbar-color: var(--border-strong) transparent; }
+  ::selection { background: #b3e8e4; color: var(--text); }
+  code, .stat-triple, .goal-route, .ceo-head .provider-pill { background: var(--surface-2); }
+  .app-sidebar { background: #f7f9fb; border-color: var(--border); }
+  .modal-backdrop { background: rgb(15 33 48 / 30%); }
+  .modal-foot { background: var(--surface-2); }
+  .select, .select option { background-color: var(--surface); }
+  .search-field input, .search-field input:focus, .field textarea:focus { background-color: var(--surface); }
+  .field input:focus, .field textarea:focus, .field select:focus, .search-field input:focus {
+    outline: 2px solid var(--lime);
+    outline-offset: -1px;
+  }
+  .btn-primary, .btn-primary:hover, .brand-mark, .flow-step.flow-current .flow-index { color: white; }
+  .btn-primary:hover { background: #005955; border-color: #005955; }
+  .text-button:hover { color: #005955; }
+  .nav-item:hover, .goal-row:hover, .dept-card:hover, .org-row:hover, .mission-item:hover,
+  .task-row:hover, .icon-button:hover, .sidebar-reset:hover { background: var(--surface-3); }
+  .nav-item.is-active, .org-row.is-selected, .mission-item.is-selected, .task-row.is-selected {
+    background: var(--lime-soft);
+    border-color: var(--lime-border);
+  }
+  .nav-item.is-active { color: var(--lime); }
+  .org-children { border-left-color: var(--border-strong); }
+  .progress-track { background: var(--surface-3); }
+  .avatar {
+    background: hsl(var(--avatar-hue) 38% 93%);
+    border-color: hsl(var(--avatar-hue) 30% 80%);
+    color: hsl(var(--avatar-hue) 38% 30%);
+  }
+  .avatar-more { background: var(--surface-3); color: var(--text-soft); }
+  .scope-avatar-stack .avatar, .knowledge-summary-avatars .avatar,
+  .engine-avatar-stack .avatar { border-color: var(--surface); }
+
+  /* Keep vendor backgrounds, darken the lettering for pale brand colors. */
+  .engine-mark, .engine-current-mark { color: color-mix(in srgb, var(--engine-accent, var(--lime)) 38%, #11212b); }
+  .source-mark, .market-mark, .provider-dot { color: var(--text-soft); }
+  .tone-neutral { --tone: var(--muted); }
+  .scope-badge.scope-personal, .type-chip.type-dept, .market-type-mcp { color: var(--blue); }
+  .type-chip.type-lead, .market-type-both { color: var(--violet); }
+  .scope-badge.scope-global, .demo-tag, .dept-owner-label, .market-type-skills { color: var(--lime); }
+  .btn-danger-text, .btn-danger-text:hover, .icon-button-danger:hover, .form-error, .atc-error,
+  .failed-banner, .result-failed .result-stamp, .priority-high.is-selected strong { color: var(--red); }
+  .field-help-warning, .market-counts-empty { color: var(--amber); }
+
+  /* Legacy terminal labels and reports use fixed dark-mode colors. */
+  .stat-value, .stat-triple strong, .scope-card-stats strong, .knowledge-summary-card strong,
+  .tree-count, .ceo-facts strong, .ceo-identity h2 { color: var(--text); }
+  code, .cli-command code, .engine-code, .engine-command code, .report-text, .report-text.report-dark,
+  .report-takeaway, .doc-content, .feed-main p, .task-brief, .hero-ceo blockquote { color: var(--text-soft); }
+  .category-pill, .org-unit, .org-unit-dept, .org-unit-dept > svg, .unit-label, .stat-value small,
+  .responsibility-copy .eyebrow, .responsibility-copy small, .task-identity span, .child-report-line,
+  .mission-hero-meta, .mission-hero-progress, .installed-info p, .installed-owner, .catalog-desc,
+  .mcp-desc, .mcp-owner, .knowledge-card-summary, .knowledge-tags span, .knowledge-type,
+  .knowledge-owner, .knowledge-reader-meta, .knowledge-summary-card small, .engine-desc,
+  .engine-vendor, .engine-command, .transport-pill, .engine-status.is-pending, .market-desc,
+  .market-endpoint, .market-adapter-row, .adapter-support, .capability-cell small { color: var(--muted); }
+  .tree-card-stats, .tree-count small, .stat-triple span, .mission-item-brief, .mission-item-meta,
+  .mission-item-progress, .task-report-count, .task-detail-foot, .tree-caption,
+  .sidebar-workspace-head .eyebrow, .form-note > span, .goal-suggestions > span, .goal-command-note p,
+  .catalog-source, .catalog-muted, .catalog-card-stats, .mcp-card-meta, .mcp-installed-info span,
+  .scope-card-stats span, .scope-card-foot, .engine-specs span, .engine-member-names, .market-added,
+  .flow-copy strong, .flow-copy small, .flow-index, .knowledge-summary-card .eyebrow { color: var(--faint); }
+}

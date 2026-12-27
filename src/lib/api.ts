@@ -1,16 +1,18 @@
 import type {
   AppState,
   GoalPrefill,
-  Priority,
   Scope,
   Task,
 } from '../types';
 
-async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  const response = await fetch(path, {
-    headers: options?.body ? { 'Content-Type': 'application/json' } : undefined,
-    ...options,
-  });
+let csrf: string | null = null;
+
+export async function request<T>(path: string, options?: RequestInit): Promise<T> {
+  const headers = new Headers(options?.headers);
+  if (options?.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
+  if (csrf && options?.method && options.method !== 'GET') headers.set('X-Hurricane-CSRF', csrf);
+  const response = await fetch(path, { ...options, headers, mode: 'same-origin' });
+  if (response.ok && path === '/api/bootstrap') csrf = response.headers.get('X-Hurricane-CSRF');
   let payload: unknown = null;
   try {
     payload = await response.json();
@@ -32,10 +34,21 @@ export async function getBootstrap(): Promise<AppState> {
   return payload.state;
 }
 
+export interface LiveSnapshot {
+  type: 'snapshot';
+  revision: number;
+  tasks: Task[];
+  events: AppState['events'];
+  nodeStatus: Record<string, AppState['nodes'][number]['status']>;
+}
+
+export async function getLiveSnapshot(): Promise<LiveSnapshot> {
+  return request('/api/snapshot');
+}
+
 export async function createTask(input: {
-  title: string;
-  brief?: string;
-  priority?: Priority;
+  message: string;
+  threadId?: string;
   nodeId?: string;
 }): Promise<{ state: AppState; taskId: string }> {
   return request('/api/tasks', { method: 'POST', body: JSON.stringify(input) });
@@ -86,6 +99,14 @@ export async function installSkill(input: { catalogId: string; scope: Scope; nod
   return payload.state;
 }
 
+export async function uploadSkill(input: { nodeId: string; filename: string; content: string; name?: string }): Promise<AppState> {
+  const payload = await request<{ state: AppState }>('/api/skills/upload', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+  return payload.state;
+}
+
 export async function uninstallSkill(id: string): Promise<AppState> {
   const payload = await request<{ state: AppState }>(`/api/skills/${encodeURIComponent(id)}`, { method: 'DELETE' });
   return payload.state;
@@ -93,15 +114,26 @@ export async function uninstallSkill(id: string): Promise<AppState> {
 
 export async function createKnowledge(input: {
   title: string;
-  content: string;
+  content?: string;
   scope: Scope;
   nodeId?: string;
   tags?: string[];
   summary?: string;
+  source?: 'manual' | 'yuque';
+  sourceUrl?: string;
+  yuqueToken?: string;
 }): Promise<AppState> {
   const payload = await request<{ state: AppState }>('/api/knowledge', {
     method: 'POST',
     body: JSON.stringify(input),
+  });
+  return payload.state;
+}
+
+export async function syncKnowledge(id: string, yuqueToken?: string): Promise<AppState> {
+  const payload = await request<{ state: AppState }>(`/api/knowledge/${encodeURIComponent(id)}/sync`, {
+    method: 'POST',
+    body: JSON.stringify({ yuqueToken }),
   });
   return payload.state;
 }
@@ -146,10 +178,17 @@ export async function patchProvider(
   return payload.state;
 }
 
-export async function setGlobalEngine(providerId: string): Promise<AppState> {
+export async function detectLocalAgents(): Promise<AppState> {
+  const { state } = await request<{ state: AppState }>('/api/engine/detect', {
+    method: 'POST', body: '{}',
+  });
+  return state;
+}
+
+export async function setGlobalEngine(providerId: string, model?: string): Promise<AppState> {
   const payload = await request<{ state: AppState }>('/api/engine', {
     method: 'POST',
-    body: JSON.stringify({ providerId }),
+    body: JSON.stringify({ providerId, model }),
   });
   return payload.state;
 }
@@ -168,7 +207,7 @@ export async function createMarketplace(input: {
   return payload.state;
 }
 
-export async function installMcp(input: { catalogId: string; scope: Scope; nodeId?: string }): Promise<AppState> {
+export async function installMcp(input: { catalogId: string }): Promise<AppState> {
   const payload = await request<{ state: AppState }>('/api/mcp/install', {
     method: 'POST',
     body: JSON.stringify(input),
@@ -194,7 +233,7 @@ export async function createCliCatalog(input: {
   return payload.state;
 }
 
-export async function installCli(input: { catalogId: string; scope: Scope; nodeId?: string }): Promise<AppState> {
+export async function installCli(input: { catalogId: string }): Promise<AppState> {
   const payload = await request<{ state: AppState }>('/api/cli/install', {
     method: 'POST',
     body: JSON.stringify(input),

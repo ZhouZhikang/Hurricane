@@ -3,34 +3,84 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { globalAssignment, uploadedSkill } from './capabilities.js';
+import { attachLan } from './lan.js';
 import { getDataFile, loadState, saveState } from './store.js';
+import { addReport, setDepartment, syncEmployeeDepartments } from './organization.js';
 import { createInitialState } from './seed.js';
 import {
-  SimulationCancelled,
   createRootTask,
+  failTask,
   failTaskTree,
   getNode,
   childrenOf,
   recoverInterruptedTasks,
-  simulateTask,
   syncNodeStatus,
 } from './orchestrator.js';
-import { adapterSupportsType, getMarketAdapter, listMarketAdapters } from './adapters/marketplace.js';
-import { listRuntimes } from './adapters/runtime.js';
+import { createAntMarket, adapterSupportsType, getMarketAdapter, listMarketAdapters } from './adapters/marketplace.js';
+import { createScanner, engineView, isBuiltinAgent } from './local-agents.js';
+import { runAgentTask } from './agent-tasks.js';
+import { AgentError } from './adapters/agent.js';
+import { syncYuqueDocument } from './adapters/yuque.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 const PORT = Number(process.env.PORT) || 8787;
-const HOST = process.env.HOST || '127.0.0.1';
-const envSpeed = Number(process.env.HURRICANE_SPEED);
-const SPEED = Number.isFinite(envSpeed) && envSpeed > 0 ? envSpeed : 1;
-
+const HOST = '127.0.0.1';
 const state = loadState();
-let epoch = 0;
+const antMarket = createAntMarket();
+const scanAgents = createScanner();
+let agentScan = await scanAgents();
+const running = new Map();
+let stateRevision = 0;
+
+function normalizeConversationThreads(workspace) {
+  const groups = new Map();
+  for (const task of workspace.tasks) {
+    if (task.parentId || !task.threadId) continue;
+    const group = groups.get(task.threadId) ?? [];
+    group.push(task);
+    groups.set(task.threadId, group);
+  }
+  let changed = false;
+  for (const roots of groups.values()) {
+    if (roots.length < 2) continue;
+    roots.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const root = roots[0];
+    if (!root.messages?.length) {
+      root.messages = roots.flatMap(task => [
+        { role: 'user', content: task.brief, createdAt: task.createdAt },
+        ...(task.result ? [{ role: 'assistant', content: task.result, createdAt: task.completedAt ?? task.createdAt }] : []),
+      ]);
+    }
+    const removedIds = new Set(roots.slice(1).map(task => task.id));
+    for (const task of workspace.tasks) {
+      if (removedIds.has(task.id)) continue;
+      if (removedIds.has(task.rootId)) {
+        task.rootId = root.id;
+        if (removedIds.has(task.parentId)) task.parentId = root.id;
+      }
+    }
+    for (const event of workspace.events) {
+      if (removedIds.has(event.rootId)) event.rootId = root.id;
+      if (removedIds.has(event.taskId)) event.taskId = root.id;
+    }
+    workspace.tasks = workspace.tasks.filter(task => !removedIds.has(task.id));
+    root.brief = roots.at(-1).brief;
+    root.result = roots.at(-1).result;
+    root.status = roots.at(-1).status;
+    root.completedAt = roots.at(-1).completedAt;
+    root.error = roots.at(-1).error;
+    changed = true;
+  }
+  return changed;
+}
 
 const recovered = recoverInterruptedTasks(state);
-if (recovered) {
-  syncNodeStatus(state);
+const departmentsChanged = syncEmployeeDepartments(state.nodes);
+syncNodeStatus(state);
+const conversationsChanged = normalizeConversationThreads(state);
+if (recovered || departmentsChanged || conversationsChanged) {
   saveState(state);
 }
 
@@ -49,15 +99,17 @@ const textField = (value, max, required, label) => {
 function publicState() {
   return {
     ...state,
+    skillCatalog: state.skillCatalog.map(({ content, ...metadata }) => metadata),
+    ...engineView(state, agentScan),
     meta: {
       product: 'Hurricane',
       version: '0.1.0',
       demo: false,
-      runtimeMode: 'local-simulation',
-      speed: SPEED,
+      runtimeMode: 'agent-cli',
       serverTime: isoNow(),
+      revision: stateRevision,
     },
-    runtimeAdapters: listRuntimes(),
+    runtimeAdapters: [{ id: 'agent-cli', label: '本机 Agent' }],
     marketplaceAdapters: listMarketAdapters(),
   };
 }
@@ -65,6 +117,7 @@ function publicState() {
 function writeEvent(res, payload) {
   if (res.writableEnded) return;
   res.write(`data: ${JSON.stringify(payload)}\n\n`);
+  res.flush?.();
 }
 
 function broadcastFull() {
@@ -72,18 +125,24 @@ function broadcastFull() {
 }
 
 function broadcastSnapshot() {
-  const payload = {
+  const payload = liveSnapshot();
+  for (const client of sseClients) writeEvent(client, payload);
+}
+
+function liveSnapshot() {
+  return {
     type: 'snapshot',
+    revision: stateRevision,
     tasks: state.tasks,
     events: state.events,
     nodeStatus: Object.fromEntries(state.nodes.map((node) => [node.id, node.status])),
   };
-  for (const client of sseClients) writeEvent(client, payload);
 }
 
 function commitFull(req, res) {
   syncNodeStatus(state);
   saveState(state);
+  stateRevision += 1;
   broadcastFull();
   res.json({ state: publicState() });
 }
@@ -91,27 +150,24 @@ function commitFull(req, res) {
 function commitSnapshot() {
   syncNodeStatus(state);
   saveState(state);
+  stateRevision += 1;
   broadcastSnapshot();
 }
 
-function startSimulation(rootTaskId) {
-  const myEpoch = epoch;
-  const isCancelled = () => myEpoch !== epoch;
-  simulateTask(
-    state,
-    rootTaskId,
-    () => {
-      if (isCancelled()) throw new SimulationCancelled();
+function startTask(taskId, provider) {
+  const controller = new AbortController();
+  const task = state.tasks.find(item => item.id === taskId);
+  const eventRootId = task?.rootId ?? taskId;
+  running.set(taskId, controller);
+  runAgentTask(state, taskId, commitSnapshot, { provider, signal: controller.signal, eventRootId })
+    .catch(error => {
+      if (controller.signal.aborted) return;
+      const message = error instanceof AgentError ? error.message : '执行中断，请检查执行引擎后重试。';
+      if (taskId === eventRootId) failTaskTree(state, taskId, message);
+      else failTask(state, taskId, message);
       commitSnapshot();
-    },
-    { speed: SPEED, isCancelled },
-  ).catch((error) => {
-    if (error instanceof SimulationCancelled) return;
-    console.error('[hurricane] simulation failed:', error);
-    if (isCancelled()) return;
-    failTaskTree(state, rootTaskId, '执行过程出现异常，请重新发起目标。');
-    commitSnapshot();
-  });
+    })
+    .finally(() => running.delete(taskId));
 }
 
 app.disable('x-powered-by');
@@ -123,7 +179,13 @@ app.get('/api/health', (req, res) => {
 });
 
 app.get('/api/bootstrap', (req, res) => {
+  res.set('Cache-Control', 'no-store');
   res.json({ state: publicState() });
+});
+
+app.get('/api/snapshot', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json(liveSnapshot());
 });
 
 app.get('/api/stream', (req, res) => {
@@ -141,19 +203,58 @@ app.get('/api/stream', (req, res) => {
 // ---------- tasks ----------
 app.post('/api/tasks', (req, res) => {
   const body = req.body ?? {};
-  const title = cleanText(body.title, 120);
-  if (!title) return res.status(400).json({ error: '请填写任务标题' });
-  const assigneeId = cleanText(body.nodeId, 80) || state.company.ceoId;
-  const assignee = getNode(state, assigneeId);
-  if (!assignee) return res.status(400).json({ error: '请选择有效的任务负责人' });
-  const priority = ['low', 'medium', 'high'].includes(body.priority) ? body.priority : 'medium';
-  const brief = cleanText(body.brief, 600);
-  const task = createRootTask(state, { title, brief, priority, nodeId: assignee.id });
-  syncNodeStatus(state);
-  saveState(state);
-  broadcastSnapshot();
+  if (!req.is('application/json')) return res.status(415).json({ error: '需要 JSON 请求。' });
+  const message = typeof body.message === 'string' ? body.message.trim() :
+    [cleanText(body.title, 120), cleanText(body.brief, 8000)].filter(Boolean).join('\n');
+  if (!message || message.length > 16000) return res.status(400).json({ error: '请输入 1 至 16000 个字符。' });
+  const nodeId = cleanText(body.nodeId, 80) || state.company.ceoId;
+  if (!getNode(state, nodeId)) return res.status(400).json({ error: '请选择有效的任务负责人' });
+  const view = engineView(state, agentScan);
+  const provider = view.providers.find(p => p.id === view.company.defaultProviderId && p.adapter === 'agent-cli');
+  if (!provider) return res.status(503).json({ error: '请在执行引擎中配置可用的 Codex 或 Claude Code。' });
+  if (running.size >= 4) return res.status(429).json({ error: '当前任务较多，请稍后重试。' });
+  const threadId = cleanText(body.threadId, 80);
+  let task;
+  if (threadId) {
+    const thread = state.tasks.find(t => t.id === threadId && t.nodeId === nodeId);
+    if (!thread || (!thread.parentId && thread.threadId !== thread.id)) return res.status(400).json({ error: '该对话不可用，请新建对话。' });
+    if (running.has(thread.id) || running.has(thread.rootId)) {
+      return res.status(409).json({ error: '请等待上一条消息完成。' });
+    }
+    task = thread;
+    if (!task.messages?.length) {
+      const originalRoot = state.tasks.find(item => item.id === task.rootId);
+      const originalQuestion = originalRoot?.messages?.findLast(item => item.role === 'user')?.content
+        || originalRoot?.brief || task.brief;
+      task.messages = [
+        { role: 'user', content: originalQuestion, createdAt: task.createdAt },
+        ...(task.result ? [{ role: 'assistant', content: task.result, createdAt: task.completedAt ?? task.createdAt }] : []),
+      ];
+    }
+    if (task.result && task.messages.at(-1)?.role === 'user') {
+      task.messages.push({ role: 'assistant', content: task.result, createdAt: task.completedAt ?? task.createdAt });
+    }
+    task.messages.push({ role: 'user', content: message, createdAt: isoNow() });
+    task.brief = message;
+    task.result = null;
+    task.error = undefined;
+    task.status = 'planning';
+    task.startedAt = isoNow();
+    task.completedAt = null;
+    task.turnId = newId('turn');
+  } else {
+    const priority = ['low', 'medium', 'high'].includes(body.priority) ? body.priority : 'medium';
+    const title = message.replace(/\s+/g, ' ').slice(0, 72);
+    task = createRootTask(state, { title, brief: message, priority, nodeId });
+    task.threadId = task.id;
+    task.turnId = newId('turn');
+    task.messages = [{ role: 'user', content: message, createdAt: task.createdAt }];
+  }
+  task.providerId = provider.id;
+  task.model = provider.model;
+  commitSnapshot();
   res.status(201).json({ state: publicState(), taskId: task.id });
-  startSimulation(task.id);
+  startTask(task.id, provider);
 });
 
 // ---------- org ----------
@@ -167,38 +268,6 @@ app.post('/api/nodes', (req, res) => {
   const roleField = textField(body.role, 48, true, '职位');
   if (roleField.error) return res.status(400).json({ error: roleField.error });
   const unitField = textField(body.unit, 8000, false, '职责 / 系统提示词');
-  const appointment = typeof body.appointment === 'string' ? body.appointment.trim() : '';
-  const parentIsCeo = parent.type === 'ceo';
-  const parentIsLeaf = parent.type === 'employee';
-  let type;
-  let department = '';
-  let promotedDepartment = '';
-
-  if (parentIsCeo) {
-    const departmentField = textField(body.department, 60, true, '负责部门');
-    if (departmentField.error) return res.status(400).json({ error: departmentField.error });
-    type = 'dept';
-    department = departmentField.value;
-  } else {
-    if (appointment !== 'employee' && appointment !== 'subdepartment') {
-      return res.status(400).json({ error: '请选择新增成员的身份：员工或子部门负责人' });
-    }
-    if (appointment === 'subdepartment') {
-      const departmentField = textField(body.department, 60, true, '负责子部门');
-      if (departmentField.error) return res.status(400).json({ error: departmentField.error });
-      type = 'lead';
-      department = departmentField.value;
-    } else {
-      type = 'employee';
-    }
-  }
-
-  if (parentIsLeaf) {
-    const promotedField = textField(body.parentDepartment, 60, true, `${parent.name} 负责的子部门`);
-    if (promotedField.error) return res.status(400).json({ error: promotedField.error });
-    promotedDepartment = promotedField.value;
-  }
-
   const siblings = childrenOf(state, parentId);
   const hues = [22, 38, 54, 188, 206, 222, 328, 348, 276, 142];
   const node = {
@@ -206,19 +275,17 @@ app.post('/api/nodes', (req, res) => {
     parentId,
     name: nameField.value,
     role: roleField.value,
-    type,
-    department,
     unit: unitField.value ?? '',
     avatarHue: hues[state.nodes.length % hues.length],
     order: siblings.length,
     status: 'online',
   };
-  state.nodes.push(node);
-  if (parentIsLeaf) {
-    // A leaf employee becomes a manager the moment they receive a report.
-    parent.type = parent.parentId === state.company.ceoId ? 'dept' : 'lead';
-    parent.department = promotedDepartment;
-  }
+  const error = addReport(state, parent, node, {
+    appointment: cleanText(body.appointment),
+    department: cleanText(body.department, 60),
+    parentDepartment: cleanText(body.parentDepartment, 60),
+  });
+  if (error) return res.status(400).json({ error });
   commitFull(req, res);
 });
 
@@ -226,27 +293,20 @@ app.patch('/api/nodes/:id', (req, res) => {
   const node = getNode(state, req.params.id);
   if (!node) return res.status(404).json({ error: '节点不存在' });
   const body = req.body ?? {};
+  const changes = {};
   for (const field of ['name', 'role', 'unit']) {
     if (typeof body[field] !== 'string') continue;
     const value = body[field].trim().slice(0, field === 'unit' ? 8000 : 48);
     if ((field === 'name' || field === 'role') && !value) {
       return res.status(400).json({ error: `${field === 'name' ? '姓名' : '职位'}不能为空` });
     }
-    node[field] = value;
+    changes[field] = value;
   }
   if (typeof body.department === 'string') {
-    const department = body.department.trim().slice(0, 60);
-    if (node.type === 'ceo') {
-      if (department && department !== node.department) {
-        return res.status(400).json({ error: 'CEO 的负责范围是整个公司，不能修改。' });
-      }
-    } else if (node.type === 'employee') {
-      if (department) return res.status(400).json({ error: '一线员工不负责部门，请先通过「添加下属」将其设为负责人。' });
-    } else {
-      if (!department) return res.status(400).json({ error: '负责部门不能为空' });
-      node.department = department;
-    }
+    const error = setDepartment(state, node, cleanText(body.department, 60));
+    if (error) return res.status(400).json({ error });
   }
+  Object.assign(node, changes);
   commitFull(req, res);
 });
 
@@ -264,28 +324,73 @@ app.patch('/api/company', (req, res) => {
 });
 
 // ---------- execution engine (workspace-wide) ----------
-app.post('/api/engine', (req, res) => {
+app.post('/api/engine/detect', async (req, res) => {
+  if (!req.is('application/json')) return res.status(415).json({ error: '需要 JSON 请求。' });
+  agentScan = await scanAgents();
+  broadcastFull();
+  res.set('Cache-Control', 'no-store').json({ state: publicState() });
+});
+
+app.post('/api/engine', async (req, res) => {
   const providerId = cleanText((req.body ?? {}).providerId, 80);
-  const provider = state.providers.find((item) => item.id === providerId);
-  if (!provider) return res.status(400).json({ error: '执行引擎不存在' });
-  state.company.defaultProviderId = provider.id;
+  if (!isBuiltinAgent(providerId)) return res.status(400).json({ error: '请选择自动检测到的 Agent。' });
+  agentScan = await scanAgents();
+  if (!Object.hasOwn(agentScan.found, providerId)) {
+    broadcastFull();
+    return res.status(400).json({ error: '未检测到此本地 Agent，请重新检测。' });
+  }
+  const provider = engineView(state, agentScan).providers.find(p => p.id === providerId);
+  if (provider?.adapter !== 'agent-cli') return res.status(400).json({ error: '此 Agent 暂不支持对话执行。' });
+  if (req.body.model !== undefined) {
+    if (!provider.models.includes(req.body.model)) return res.status(400).json({ error: '该引擎没有此模型，请重新检测。' });
+    state.company.models = { ...state.company.models, [providerId]: req.body.model };
+  }
+  state.company.defaultProviderId = providerId;
   commitFull(req, res);
 });
 
 // ---------- skills ----------
+app.post('/api/skills/upload', (req, res) => {
+  const body = req.body ?? {};
+  const ownerId = cleanText(body.nodeId, 80);
+  if (!getNode(state, ownerId)) return res.status(400).json({ error: '请选择要添加技能的成员。' });
+  let upload;
+  try {
+    upload = uploadedSkill(body);
+  } catch (error) {
+    return res.status(400).json({ error: error.message });
+  }
+  const existing = state.skillCatalog.find(item => item.sourceId === 'upload' && item.name === upload.name);
+  if (existing && existing.content !== upload.content) {
+    return res.status(409).json({ error: '已存在同名技能，内容不同。请修改技能名称后重新上传。' });
+  }
+  if (existing && state.skills.some(skill => skill.catalogId === existing.id &&
+    (skill.scope === 'global' || skill.ownerId === ownerId))) {
+    return res.status(409).json({ error: '该成员已经拥有此技能。' });
+  }
+  if (!existing) state.skillCatalog.push(upload);
+  assignSkill(existing ?? upload, 'personal', ownerId);
+  commitFull(req, res);
+});
+
 app.post('/api/skills/install', (req, res) => {
   const body = req.body ?? {};
   const scope = body.scope === 'personal' ? 'personal' : body.scope === 'global' ? 'global' : null;
-  if (!scope) return res.status(400).json({ error: '请选择安装范围' });
-  const item = state.skillCatalog.find((skill) => skill.id === cleanText(body.catalogId, 80));
-  if (!item) return res.status(404).json({ error: 'Skill 目录中不存在该 Skill' });
+  if (!scope) return res.status(400).json({ error: '请选择分配范围' });
+  const item = antMarket.find('skill', body.catalogId) ?? state.skillCatalog.find(entry => entry.id === body.catalogId);
+  if (!item) return res.status(404).json({ error: 'Skill 条目不可用，请刷新目录后重试。' });
   const ownerId = scope === 'personal' ? cleanText(body.nodeId, 80) : null;
   if (scope === 'personal') {
-    if (!getNode(state, ownerId)) return res.status(400).json({ error: '请选择要安装 Skill 的员工' });
+    if (!getNode(state, ownerId)) return res.status(400).json({ error: '请选择要分配 Skill 的员工' });
   }
   if (state.skills.some((skill) => skill.catalogId === item.id && skill.scope === scope && (skill.ownerId ?? null) === ownerId)) {
-    return res.status(409).json({ error: scope === 'global' ? '该 Skill 已全局安装' : '该 Skill 已安装给这位员工' });
+    return res.status(409).json({ error: scope === 'global' ? '该 Skill 已全局分配' : '该 Skill 已分配给这位员工' });
   }
+  assignSkill(item, scope, ownerId);
+  commitFull(req, res);
+});
+
+function assignSkill(item, scope, ownerId) {
   state.skills.push({
     id: newId('inst'),
     catalogId: item.id,
@@ -294,27 +399,47 @@ app.post('/api/skills/install', (req, res) => {
     description: item.description,
     icon: item.icon,
     sourceId: item.sourceId,
+    version: item.version,
     scope,
     ownerId,
     installedAt: isoNow(),
   });
-  commitFull(req, res);
-});
+}
 
 app.delete('/api/skills/:id', (req, res) => {
   const index = state.skills.findIndex((skill) => skill.id === req.params.id);
-  if (index === -1) return res.status(404).json({ error: '安装记录不存在' });
+  if (index === -1) return res.status(404).json({ error: '分配记录不存在' });
   state.skills.splice(index, 1);
   commitFull(req, res);
 });
 
 // ---------- knowledge ----------
-app.post('/api/knowledge', (req, res) => {
+app.post('/api/knowledge', async (req, res) => {
   const body = req.body ?? {};
-  const titleField = textField(body.title, 100, true, '知识标题');
+  const source = body.source === 'yuque' ? 'yuque' : 'manual';
+  let titleField = textField(body.title, 100, source === 'manual', '知识标题');
   if (titleField.error) return res.status(400).json({ error: titleField.error });
-  const contentField = textField(body.content, 12000, true, '知识内容');
+  let contentField = textField(body.content, 256000, source === 'manual', '知识内容');
   if (contentField.error) return res.status(400).json({ error: contentField.error });
+  let sourceUrl = '';
+  let syncedAt = null;
+  if (source === 'yuque') {
+    const sourceUrlField = textField(body.sourceUrl, 500, true, '语雀文档地址');
+    if (sourceUrlField.error) return res.status(400).json({ error: sourceUrlField.error });
+    try {
+      const synced = await syncYuqueDocument({
+        url: sourceUrlField.value,
+        token: cleanText(body.yuqueToken, 500),
+      });
+      sourceUrl = synced.sourceUrl;
+      titleField = { value: titleField.value || synced.title };
+      contentField = { value: synced.content };
+      if (!body.summary && synced.summary) body.summary = synced.summary;
+      syncedAt = isoNow();
+    } catch (error) {
+      return res.status(error.status || 502).json({ error: error.message || '语雀文档同步失败，请重试。' });
+    }
+  }
   const scope = body.scope === 'personal' ? 'personal' : body.scope === 'global' ? 'global' : null;
   if (!scope) return res.status(400).json({ error: '请选择可见范围' });
   const ownerId = scope === 'personal' ? cleanText(body.nodeId, 80) : null;
@@ -327,7 +452,10 @@ app.post('/api/knowledge', (req, res) => {
   state.knowledge.push({
     id: newId('kb'),
     title: titleField.value,
-    type: 'note',
+    type: source === 'yuque' ? 'doc' : 'note',
+    source,
+    sourceUrl: sourceUrl || undefined,
+    syncedAt: syncedAt || undefined,
     scope,
     ownerId,
     summary:
@@ -348,6 +476,29 @@ app.delete('/api/knowledge/:id', (req, res) => {
   commitFull(req, res);
 });
 
+app.post('/api/knowledge/:id/sync', async (req, res) => {
+  const doc = state.knowledge.find((item) => item.id === req.params.id);
+  if (!doc) return res.status(404).json({ error: '知识条目不存在' });
+  if (doc.source !== 'yuque' || !doc.sourceUrl) {
+    return res.status(400).json({ error: '只有语雀文档可以同步。' });
+  }
+  try {
+    const synced = await syncYuqueDocument({
+      url: doc.sourceUrl,
+      token: cleanText(req.body?.yuqueToken, 500),
+    });
+    doc.title = synced.title || doc.title;
+    doc.content = synced.content;
+    doc.summary = synced.summary || `${synced.content.replace(/\s+/g, ' ').slice(0, 72)}${synced.content.replace(/\s+/g, ' ').length > 72 ? '…' : ''}`;
+    doc.tokens = Math.max(20, Math.ceil(doc.content.length / 1.6));
+    doc.updatedAt = isoNow();
+    doc.syncedAt = isoNow();
+    commitFull(req, res);
+  } catch (error) {
+    return res.status(error.status || 502).json({ error: error.message || '语雀文档同步失败，请重试。' });
+  }
+});
+
 // ---------- providers ----------
 app.post('/api/providers', (req, res) => {
   const body = req.body ?? {};
@@ -364,11 +515,11 @@ app.post('/api/providers', (req, res) => {
     transport,
     command: cleanText(body.command, 120) || (transport === 'cli' ? `${name.toLowerCase().replace(/\s+/g, '-')} run` : ''),
     endpoint: cleanText(body.endpoint, 240),
-    description: cleanText(body.description, 160) || '自定义接入的 Agent 运行时。',
+    description: cleanText(body.description, 160) || '手动登记的 Agent 配置。',
     accent: palette[state.providers.length % palette.length],
     mark: name.slice(0, 2).toUpperCase(),
-    configured: true,
-    credentialConfigured: true,
+    configured: false,
+    credentialConfigured: false,
     adapter: 'demo-runtime',
   };
   state.providers.push(provider);
@@ -379,6 +530,9 @@ app.patch('/api/providers/:id', (req, res) => {
   const provider = state.providers.find((item) => item.id === req.params.id);
   if (!provider) return res.status(404).json({ error: '执行引擎不存在' });
   const body = req.body ?? {};
+  if (isBuiltinAgent(provider.id)) {
+    return res.status(400).json({ error: '自动发现的 Agent 使用本机配置。' });
+  }
   for (const [field, max] of [['name', 48], ['vendor', 48], ['model', 80], ['command', 120], ['endpoint', 240], ['description', 160]]) {
     if (typeof body[field] !== 'string') continue;
     const value = body[field].trim().slice(0, max);
@@ -386,15 +540,52 @@ app.patch('/api/providers/:id', (req, res) => {
     provider[field] = value;
   }
   if (body.transport === 'cli' || body.transport === 'api') provider.transport = body.transport;
-  // The demo stores no credentials. Connecting only binds the provider to the
-  // sandbox runtime; a real adapter would validate and store a secret here.
-  provider.configured = true;
-  provider.credentialConfigured = true;
+  provider.configured = false;
+  provider.credentialConfigured = false;
   provider.adapter = 'demo-runtime';
   commitFull(req, res);
 });
 
 // ---------- marketplaces ----------
+app.post('/api/marketplaces/antmcp/search', async (req, res) => {
+  if (!req.is('application/json')) return res.status(415).json({ error: '需要 JSON 请求。' });
+  const controller = new AbortController();
+  res.on('close', () => controller.abort());
+  try {
+    const result = await antMarket.search(req.body, controller.signal);
+    res.set('Cache-Control', 'no-store').json(result);
+  } catch (error) {
+    if (!res.destroyed) res.status(error.status || 502).json({ error: error.status ? error.message : '市场查询失败。' });
+  }
+});
+
+app.post('/api/marketplaces/detail', async (req, res) => {
+  const { kind, catalogId } = req.body ?? {};
+  const collections = {
+    skill: [state.skillCatalog, state.skills],
+    mcp: [state.mcpCatalog, state.mcpServers],
+    cli: [state.cliCatalog, state.cliTools],
+  };
+  if (!Object.hasOwn(collections, kind) || typeof catalogId !== 'string') {
+    return res.status(400).json({ error: '请选择有效的目录条目。' });
+  }
+  const [catalog, installed] = collections[kind];
+  const item = antMarket.find(kind, catalogId) ?? catalog.find(row => row.id === catalogId)
+    ?? installed.find(row => row.catalogId === catalogId);
+  if (!item) return res.status(404).json({ error: '条目已过期，请刷新目录。' });
+  res.set('Cache-Control', 'no-store');
+  if (item.sourceId !== 'antmcp') {
+    return res.json({ description: item.description, content: item.sourceId === 'upload' ? item.content : undefined });
+  }
+  const controller = new AbortController();
+  res.on('close', () => controller.abort());
+  try {
+    res.json(await antMarket.detail(kind, item, controller.signal));
+  } catch (error) {
+    if (!res.destroyed) res.status(error.status || 502).json({ error: error.status ? error.message : '无法读取详情。' });
+  }
+});
+
 app.post('/api/marketplaces', (req, res) => {
   const body = req.body ?? {};
   const nameField = textField(body.name, 60, true, '市场名称');
@@ -426,39 +617,28 @@ app.post('/api/marketplaces', (req, res) => {
   commitFull(req, res);
 });
 
-// ---------- MCP ----------
-app.post('/api/mcp/install', (req, res) => {
+// ---------- Shared MCP and CLI ----------
+function installGlobal(kind, catalog, installed, req, res) {
   const body = req.body ?? {};
-  const scope = body.scope === 'personal' ? 'personal' : body.scope === 'global' ? 'global' : null;
-  if (!scope) return res.status(400).json({ error: '请选择安装范围' });
-  const item = state.mcpCatalog.find((server) => server.id === cleanText(body.catalogId, 80));
-  if (!item) return res.status(404).json({ error: 'MCP 目录中不存在该服务' });
-  const ownerId = scope === 'personal' ? cleanText(body.nodeId, 80) : null;
-  if (scope === 'personal' && !getNode(state, ownerId)) {
-    return res.status(400).json({ error: '请选择要安装 MCP 的员工' });
+  if ((body.scope !== undefined && body.scope !== 'global') || body.nodeId != null || body.ownerId != null) {
+    return res.status(400).json({ error: 'MCP 和 CLI 仅支持全员共享，请刷新页面后重试。' });
   }
-  if (state.mcpServers.some((server) => server.catalogId === item.id && server.scope === scope && (server.ownerId ?? null) === ownerId)) {
-    return res.status(409).json({ error: scope === 'global' ? '该 MCP 已全局安装' : '该 MCP 已安装给这位员工' });
+  if (installed.some(tool => tool.catalogId === body.catalogId)) {
+    return res.status(409).json({ error: '已添加到全员共享。' });
   }
-  state.mcpServers.push({
-    id: newId('mcp-inst'),
-    catalogId: item.id,
-    name: item.name,
-    category: item.category,
-    icon: item.icon,
-    sourceId: item.sourceId,
-    description: item.description,
-    tools: item.tools,
-    scope,
-    ownerId,
-    installedAt: isoNow(),
-  });
+  const item = antMarket.find(kind, body.catalogId) ?? catalog.find(entry => entry.id === body.catalogId);
+  if (!item) return res.status(404).json({ error: '条目不可用，请刷新目录后重试。' });
+  installed.push(globalAssignment(kind, item));
   commitFull(req, res);
+}
+
+app.post('/api/mcp/install', (req, res) => {
+  installGlobal('mcp', state.mcpCatalog, state.mcpServers, req, res);
 });
 
 app.delete('/api/mcp/:id', (req, res) => {
   const index = state.mcpServers.findIndex((server) => server.id === req.params.id);
-  if (index === -1) return res.status(404).json({ error: 'MCP 安装记录不存在' });
+  if (index === -1) return res.status(404).json({ error: 'MCP 分配记录不存在' });
   state.mcpServers.splice(index, 1);
   commitFull(req, res);
 });
@@ -476,7 +656,7 @@ app.post('/api/cli/catalog', (req, res) => {
   if (state.cliCatalog.some((item) => item.command === commandField.value)) {
     return res.status(409).json({ error: '该命令已在 CLI 目录中' });
   }
-  state.cliCatalog.push({
+  const item = {
     id: newId('cli'),
     name: nameField.value,
     category: textField(body.category, 20, false, 'CLI 类别').value || '自定义',
@@ -484,53 +664,33 @@ app.post('/api/cli/catalog', (req, res) => {
     sourceId: 'local',
     command: commandField.value,
     description: cleanText(body.description, 160) || '本地登记的 CLI 工具。',
-  });
+  };
+  state.cliCatalog.push(item);
+  state.cliTools.push(globalAssignment('cli', item));
   commitFull(req, res);
 });
 
 app.post('/api/cli/install', (req, res) => {
-  const body = req.body ?? {};
-  const scope = body.scope === 'personal' ? 'personal' : body.scope === 'global' ? 'global' : null;
-  if (!scope) return res.status(400).json({ error: '请选择安装范围' });
-  const item = state.cliCatalog.find((tool) => tool.id === cleanText(body.catalogId, 80));
-  if (!item) return res.status(404).json({ error: 'CLI 目录中不存在该工具' });
-  const ownerId = scope === 'personal' ? cleanText(body.nodeId, 80) : null;
-  if (scope === 'personal' && !getNode(state, ownerId)) {
-    return res.status(400).json({ error: '请选择要安装 CLI 的成员' });
-  }
-  if (
-    state.cliTools.some(
-      (tool) => tool.catalogId === item.id && tool.scope === scope && (tool.ownerId ?? null) === ownerId,
-    )
-  ) {
-    return res.status(409).json({ error: scope === 'global' ? '该 CLI 已全局安装' : '该 CLI 已安装给这位成员' });
-  }
-  state.cliTools.push({
-    ...item,
-    id: newId('cli-inst'),
-    catalogId: item.id,
-    scope,
-    ownerId,
-    installedAt: isoNow(),
-  });
-  commitFull(req, res);
+  installGlobal('cli', state.cliCatalog, state.cliTools, req, res);
 });
 
 app.delete('/api/cli/:id', (req, res) => {
   const index = state.cliTools.findIndex((tool) => tool.id === req.params.id);
-  if (index === -1) return res.status(404).json({ error: 'CLI 安装记录不存在' });
+  if (index === -1) return res.status(404).json({ error: 'CLI 分配记录不存在' });
   state.cliTools.splice(index, 1);
   commitFull(req, res);
 });
 
 // ---------- reset ----------
 app.post('/api/reset', (req, res) => {
-  epoch += 1;
+  for (const controller of running.values()) controller.abort();
+  running.clear();
   const fresh = createInitialState();
   for (const key of Object.keys(state)) delete state[key];
   Object.assign(state, fresh);
   syncNodeStatus(state);
   saveState(state);
+  stateRevision += 1;
   broadcastFull();
   res.json({ state: publicState() });
 });
@@ -539,7 +699,9 @@ app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 
 // ---------- static web build (production / local preview) ----------
 const webDist = path.resolve(__dirname, '..', 'dist');
-if (fs.existsSync(path.join(webDist, 'index.html'))) {
+const apiOnly = process.argv.includes('--api-only');
+const serveWeb = !apiOnly && fs.existsSync(path.join(webDist, 'index.html'));
+if (serveWeb) {
   app.use(express.static(webDist));
   app.use((req, res, next) => {
     if (req.method !== 'GET' || !req.accepts('html')) return next();
@@ -564,6 +726,12 @@ heartbeat.unref();
 const server = app.listen(PORT, HOST, () => {
   console.log(`[hurricane] API ready on http://${HOST}:${PORT} (data: ${getDataFile()})`);
 });
+
+if (serveWeb) {
+  attachLan(server);
+} else if (!apiOnly) {
+  console.warn('[hurricane] 缺少前端构建，仅启动本机 API。请先运行 npm run build 再运行 npm start。');
+}
 
 server.on('error', (error) => {
   console.error('[hurricane] server error:', error.message);

@@ -1,9 +1,10 @@
-import { useState, type CSSProperties, type FormEvent } from 'react';
-import { Boxes, Code2, Plus, Store } from 'lucide-react';
+import { DetailButton } from '../components/AssetDetail';
+import { useState, type FormEvent } from 'react';
+import { ArrowRight, ExternalLink, Plus, RefreshCw } from 'lucide-react';
 import type { AppState, MarketplaceType } from '../types';
 import type { AppActions } from '../lib/actions';
 import { Modal } from '../components/Modal';
-import { EmptyState } from '../components/ui';
+import { useMarket, type Kind } from '../components/MarketCatalog';
 import { createMarketplace } from '../lib/api';
 import { relativeTime } from '../lib/format';
 
@@ -12,11 +13,44 @@ interface PageProps {
   actions: AppActions;
 }
 
-const MARKET_TYPE_LABEL: Record<MarketplaceType, string> = {
-  skills: 'Skill 市场',
-  mcp: 'MCP 市场',
-  both: '综合市场',
-};
+const labels = { mcp: 'MCP 服务', skill: 'Skill', cli: 'CLI' };
+
+function CatalogPreview({ kind, actions }: { kind: Kind; actions: AppActions }) {
+  const { items, error, loading, total, change } = useMarket(kind);
+  const label = labels[kind];
+  return (
+    <article className="card market-card atc-preview">
+      <div className="market-card-top">
+        <h2>{label}</h2>
+        <button className="icon-button" disabled={loading} onClick={() => change(1)} aria-label={`刷新 ${label}`}>
+          <RefreshCw size={14} />
+        </button>
+      </div>
+      <div role="status">
+        {loading ? '正在读取目录…' : error ? <span className="atc-error">{error}</span> : (
+          <div className="atc-total">
+            <strong>{total?.toLocaleString()}</strong>
+            {kind === 'cli' ? '包含「cli」的结果' : '当前账号可见'}
+          </div>
+        )}
+      </div>
+      <ul>
+        {items.slice(0, 5).map(item => (
+          <li key={item.id} title={item.description}>
+            <DetailButton item={item} kind={kind} className="asset-title-link">{item.name}</DetailButton>
+            <span>{item.description || item.category}</span>
+          </li>
+        ))}
+      </ul>
+      <div className="market-card-foot">
+        <button className="btn btn-secondary btn-sm" onClick={() => actions.navigate(kind === 'skill' ? '/skills' : '/' + kind)}>
+          浏览{label}目录 <ArrowRight size={13} />
+        </button>
+        {error && <button className="btn btn-ghost btn-sm" onClick={() => change(1)}>重试</button>}
+      </div>
+    </article>
+  );
+}
 
 function supportLabel(support: string): string {
   if (support === 'skills') return 'Skill';
@@ -27,133 +61,44 @@ function supportLabel(support: string): string {
 export function MarketsPage({ state, actions }: PageProps) {
   const [addMarketOpen, setAddMarketOpen] = useState(false);
 
-  const skillMarketCount = state.marketplaces.filter((market) => market.type !== 'mcp').length;
-  const mcpMarketCount = state.marketplaces.filter((market) => market.type !== 'skills').length;
+  const bookmarks = state.marketplaces.filter(item => item.id !== 'antmcp');
 
   return (
     <div className="page page-markets">
       <header className="page-head">
         <div>
-          <h1 className="page-title">
-            把外部能力，<span className="accent-serif">接成自己的组织能力。</span>
-          </h1>
-          <p className="page-sub">Skill 和 MCP 可以来自不同市场，接入只需增加对应的适配器。</p>
+          <h1 className="page-title">能力市场 <span className="accent-serif">Ant ToolCenter</span></h1>
+          <p className="page-sub">使用本机 atc 登录身份实时查询。MCP 和 CLI 全员共享，Skill 可按成员分配。</p>
         </div>
         <div className="page-head-actions">
-          <button type="button" className="btn btn-secondary" onClick={() => actions.navigate('/skills')}>
-            <Store size={16} />
-            Skill 目录
+          <button type="button" className="btn btn-secondary" onClick={() => setAddMarketOpen(true)}>
+            <Plus size={15} /> 登记其他市场
           </button>
-          <button type="button" className="btn btn-secondary" onClick={() => actions.navigate('/mcp')}>
-            <Boxes size={16} />
-            MCP 目录
-          </button>
-          <button type="button" className="btn btn-primary" onClick={() => setAddMarketOpen(true)}>
-            <Plus size={16} />
-            接入新市场
-          </button>
+          <a href="https://antmcp.alipay.com/" target="_blank" rel="noopener noreferrer" className="btn btn-primary">
+            打开 Ant ToolCenter <ExternalLink size={14} />
+          </a>
         </div>
       </header>
-
-      <section className="market-section">
-        <div className="section-heading">
-          <div>
-            <h2>已连接的市场 <span className="count-pill">{state.marketplaces.length}</span></h2>
-          </div>
-          <p className="section-heading-note">{skillMarketCount} 个 Skill 来源 · {mcpMarketCount} 个 MCP 来源</p>
-        </div>
-
-        {state.marketplaces.length === 0 ? (
-          <div className="card">
-            <EmptyState
-              icon={Boxes}
-              title="还没有连接任何市场"
-              description="接入一个 Skill 或 MCP 市场。"
-              action={
-                <button type="button" className="btn btn-primary btn-sm" onClick={() => setAddMarketOpen(true)}>
-                  <Plus size={14} />
-                  接入新市场
-                </button>
-              }
-            />
-          </div>
-        ) : (
+      <section className="market-grid atc-grid" aria-label="Ant ToolCenter 实时目录">
+        <CatalogPreview kind="mcp" actions={actions} />
+        <CatalogPreview kind="skill" actions={actions} />
+        <CatalogPreview kind="cli" actions={actions} />
+      </section>
+      <p className="page-sub">分配仅在 Hurricane 中记录归属。工具安装、授权和执行需另行完成。</p>
+      {bookmarks.length > 0 && (
+        <section className="market-section">
+          <div className="section-heading"><h2>其他市场 · 仅登记地址</h2></div>
           <div className="market-grid">
-            {state.marketplaces.map((market) => {
-              const skillCount = state.skillCatalog.filter((item) => item.sourceId === market.id).length;
-              const mcpCount = state.mcpCatalog.filter((item) => item.sourceId === market.id).length;
-              const marketAdapter = state.marketplaceAdapters.find((adapter) => adapter.id === market.adapter);
-              return (
-                <article
-                  className="card market-card"
-                  key={market.id}
-                  style={{ '--market-color': market.color } as CSSProperties}
-                >
-                  <div className="market-card-top">
-                    <span className="market-mark">{market.mark}</span>
-                    <div className="market-card-tags">
-                      <span className={`market-type market-type-${market.type}`}>{MARKET_TYPE_LABEL[market.type]}</span>
-                      <span className={`market-status ${market.status === 'connected' ? 'is-connected' : ''}`}>
-                        <span className="status-dot" />
-                        {market.status === 'connected' ? '已连接' : '已登记'}
-                      </span>
-                    </div>
-                  </div>
-                  <h3>{market.name}</h3>
-                  <p className="market-desc">{market.description}</p>
-                  <div className="market-adapter-row">
-                    <Code2 size={13} />
-                    <span>{marketAdapter?.label ?? market.adapter}</span>
-                  </div>
-                  <div className="market-card-foot">
-                    <div className="market-counts">
-                      {market.type !== 'mcp' ? <span>{skillCount} 个 Skill</span> : null}
-                      {market.type !== 'skills' ? <span>{mcpCount} 个 MCP</span> : null}
-                      {skillCount === 0 && mcpCount === 0 ? <span className="market-counts-empty">等待同步目录</span> : null}
-                    </div>
-                    <span className="market-added">{relativeTime(market.addedAt)}接入</span>
-                  </div>
-                </article>
-              );
-            })}
+            {bookmarks.map(item => (
+              <article key={item.id} className="card market-card">
+                <h3>{item.name}</h3>
+                <p className="market-desc">{item.endpoint}</p>
+                <span className="market-added">{relativeTime(item.addedAt)}登记</span>
+              </article>
+            ))}
           </div>
-        )}
-      </section>
-
-      <section className="card market-adapters-card">
-        <div className="panel-head">
-          <div>
-            <h2>市场适配器 <span className="count-pill">{state.marketplaceAdapters.length}</span></h2>
-          </div>
-          <span className="catalog-source-count">由适配器读取目录</span>
-        </div>
-        <div className="market-adapter-grid">
-          {state.marketplaceAdapters.map((adapter) => (
-            <div className="market-adapter-item" key={adapter.id}>
-              <div className="market-adapter-item-head">
-                <span className="market-adapter-icon"><Code2 size={16} /></span>
-                <div>
-                  <strong>{adapter.label}</strong>
-                </div>
-              </div>
-              <p>{adapter.description}</p>
-              <div className="market-adapter-supports">
-                {adapter.supports.map((support) => (
-                  <span key={support} className="adapter-support">
-                    {supportLabel(support)}
-                  </span>
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
-        <div className="market-extension-note">
-          <Code2 size={15} />
-          <span>
-            扩展方式：在 <code>server/adapters/marketplace.js</code> 中实现对应适配器即可。
-          </span>
-        </div>
-      </section>
+        </section>
+      )}
 
       {addMarketOpen ? (
         <MarketplaceFormModal
@@ -230,7 +175,7 @@ function MarketplaceFormModal({
     <Modal
       open
       onClose={onClose}
-      title="接入新的市场"
+      title="登记其他市场"
       subtitle="登记一个 Skill 或 MCP 来源。"
       size="md"
       footer={
@@ -300,7 +245,7 @@ function MarketplaceFormModal({
             placeholder="https://example.com/api/catalog"
             required
           />
-          <small className="field-help">当前只读取本地目录，不会请求这个地址。</small>
+          <small className="field-help">仅保存地址，不会自动同步这个市场。</small>
         </label>
         <label className="field">
           <span>简介 <em>可选</em></span>

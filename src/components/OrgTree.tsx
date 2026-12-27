@@ -3,7 +3,7 @@ import { Building2, ChevronDown, ChevronRight, UsersRound } from 'lucide-react';
 import type { OrgNode } from '../types';
 import { buildOrgIndex, visibleOrgIds } from '../lib/org';
 import { summarizeDuty } from '../lib/format';
-import { Avatar } from './ui';
+import { Avatar, MemberStatus } from './ui';
 
 interface OrgTreeProps {
   nodes: OrgNode[];
@@ -85,21 +85,14 @@ export function OrgTree({
                   <Building2 size={11} />
                   <span>{departmentLabel} · {node.department || '待设部门'}</span>
                 </span>
-              ) : (
+              ) : node.department || node.unit ? (
                 <span className="org-unit" title={node.unit || undefined}>
-                  {node.unit
-                    ? `${summarizeDuty(node.unit, '', 44)} · 不负责部门`
-                    : '一线员工 · 不负责部门'}
-                </span>
-              )}
-            </span>
-            <span className="org-side">
-              {node.status === 'working' ? (
-                <span className="working-label">
-                  <span className="working-dot" />
-                  工作中
+                  {[node.department && `所属部门 · ${node.department}`, summarizeDuty(node.unit, '', 44)].filter(Boolean).join(' · ')}
                 </span>
               ) : null}
+            </span>
+            <span className="org-side">
+              <MemberStatus status={node.status} />
               {hasChildren ? (
                 <span className="tree-count" title={`含本人共 ${teamSize} 人`}>
                   {teamSize}
