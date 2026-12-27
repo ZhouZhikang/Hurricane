@@ -54,6 +54,7 @@ npm start
 ```
 
 In production, Express serves both the API and the built `dist/` frontend at http://127.0.0.1:8787.
+The server only listens on the local `127.0.0.1` interface and does not expose external network entry points.
 
 To execute real tasks, install and sign in to **Codex** or **Claude Code** on the machine running the server. You do not need to sign in just to explore the UI or build an organization. Open **Execution Engine** to inspect detection and choose the global engine and model; quota is provided by the local Agent account.
 
@@ -62,12 +63,6 @@ Run tests:
 ```bash
 npm test
 ```
-
-### LAN access
-
-`npm run dev` and `npm start` enable the LAN entry point by default. Each start generates a new URL containing `/open/` and a random credential. Development uses port 5173; production uses 8787 by default (override with `PORT`). Local addresses need no credential.
-
-Hurricane prefers a Cloud IDE domain that resolves to a local network interface, otherwise the first private IPv4 address. **Use it only on a trusted network**: anyone holding the link can view and modify the workspace and may send model requests using the machine's accounts and quota. Do not share the link or startup logs. Set `HURRICANE_LAN=0` to disable LAN access.
 
 ## Initial state (schema 7)
 

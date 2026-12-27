@@ -98,7 +98,7 @@ export async function syncYuqueDocument({ url: sourceUrl, token = '', fetchImpl 
     if (error?.message?.startsWith('语雀文档无法读取')) {
       throw Object.assign(error, { status: 502 });
     }
-    throw Object.assign(new Error('无法连接语雀，请检查内网连接和文档权限。'), { status: 502 });
+    throw Object.assign(new Error('无法连接语雀，请检查网络连接和文档权限。'), { status: 502 });
   } finally {
     clearTimeout(timeout);
     signal?.removeEventListener('abort', forwardAbort);

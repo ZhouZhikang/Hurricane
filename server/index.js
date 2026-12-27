@@ -4,7 +4,6 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { globalAssignment, uploadedSkill } from './capabilities.js';
-import { attachLan } from './lan.js';
 import { getDataFile, loadState, saveState } from './store.js';
 import { addReport, setDepartment, syncEmployeeDepartments } from './organization.js';
 import { createInitialState } from './seed.js';
@@ -724,9 +723,7 @@ const server = app.listen(PORT, HOST, () => {
   console.log(`[hurricane] API ready on http://${HOST}:${PORT} (data: ${getDataFile()})`);
 });
 
-if (serveWeb) {
-  attachLan(server);
-} else if (!apiOnly) {
+if (!serveWeb && !apiOnly) {
   console.warn('[hurricane] 缺少前端构建，仅启动本机 API。请先运行 npm run build 再运行 npm start。');
 }
 
