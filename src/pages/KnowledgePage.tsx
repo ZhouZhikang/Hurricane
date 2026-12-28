@@ -291,7 +291,9 @@ export function KnowledgeComposer({
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
   const [scope, setScope] = useState<Scope>(defaultScope);
-  const [nodeId, setNodeId] = useState(initialNodeId ?? state.nodes.find((node) => node.type === 'ceo')?.id ?? state.nodes[0]?.id ?? '');
+  const [nodeId, setNodeId] = useState(
+    initialNodeId ?? state.nodes.find((node) => !node.parentId)?.id ?? state.nodes[0]?.id ?? '',
+  );
   const [sourceUrl, setSourceUrl] = useState('');
   const [yuqueToken, setYuqueToken] = useState('');
   const [fileName, setFileName] = useState('');

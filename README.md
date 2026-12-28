@@ -1,18 +1,19 @@
-# Hurricane · AI Company Workbench
+# Hurricane · AI Organization Workbench
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [MIT License](LICENSE)
 
-Hurricane is a locally hosted AI company workbench. It represents an organization as a tree of people: a CEO, department leads, sub-department leads, and AI employees. Send a message to any employee and they can either answer directly or ask their direct reports for help. Work is delegated down the tree, executed at each level, and summarized back up.
+Hurricane is a locally hosted AI organization workbench. An organization can be a company, a department, or any other unit. It represents that organization as a tree of people: any member can have reports, and every member has the same capabilities. Send a message to any member and they can either answer directly or ask their direct reports for help. Work is delegated down the tree, executed at each level, and summarized back up.
 
-Hurricane is not a fixed workflow engine. Every employee has a role, a system prompt, Skills, knowledge, and task context, while the whole workspace shares one global execution engine. Organization, tasks, capability assignments, and knowledge are stored locally and synchronized to the UI over SSE.
+Hurricane is not a fixed workflow engine. Every member has a role, a system prompt, Skills, and knowledge, while the whole workspace shares one global execution engine. Organization structure, tasks, capability assignments, and knowledge are stored locally and synchronized to the UI over SSE.
 
 ## Highlights
 
-- **Tree-shaped organization** — Expandable org tree from the CEO through departments and employees, with search, add/edit, and task assignment for any member.
-- **Traceable task chains** — Employees with reports decide whether to delegate and may delegate only to their direct reports. The task center shows every assignment, owner, status, and report count, plus the input and output of each node.
-- **Employee-specific system prompts** — A multi-line "Responsibilities / System prompt" field (up to 8,000 characters) defines what a member can do, how they work, and their delivery standards and boundaries. It is provided on every task.
+- **Tree-shaped organization** — Expandable org tree with search, add/edit, drag-and-drop reparenting, and an **Assign task** button directly on every member row. New organizations start with one ordinary member; there is no forced CEO node.
+- **Traceable task chains** — Members with reports decide whether to delegate and may delegate only to their direct reports. The task center shows every assignment, owner, status, and report count, plus the input and output of each node.
+- **Busy visibility** — A busy badge on the org tree can be clicked to see what that member is working on and their current task conversation.
+- **Member-specific system prompts** — A multi-line "Responsibilities / System prompt" field (up to 8,000 characters) defines what a member can do, how they work, and their delivery standards and boundaries. It is provided on every task.
 - **One global execution engine** — The engine is a workspace-level setting. Hurricane detects local agents at initialization; choose one "Preferred Agent" and "Model" for the whole workspace. DeepSeek Harness, Codex, Claude Code, Gemini CLI, and OpenCode can be detected; Codex and Claude Code can execute tasks in this version.
-- **Capability configuration** — Skills and knowledge can be global or personal. MCP and CLI are shared by everyone. A member profile in the org chart links directly to that member's Skills, knowledge, and task composer.
+- **Capability configuration** — Skills and knowledge can be global or personal. MCP and CLI are shared by everyone. The member profile shows effective capabilities and links to Skill, MCP, CLI, and knowledge management.
 - **Public capability markets** — Live queries against Skills.sh for Skills, the official MCP Registry for MCP servers, and Homebrew for CLIs. Ant ToolCenter and `atc` are no longer required.
 - **Knowledge and live collaboration** — Manual notes, Markdown uploads, and Yuque document sync. Task progress, organization changes, and conversations are streamed over SSE.
 - **Local-first** — Data lives in a local JSON file; the UI follows the system light/dark appearance; tasks run through locally authenticated Agent CLIs, without storing account keys in Hurricane.
@@ -64,25 +65,25 @@ Run tests:
 npm test
 ```
 
-## Initial state (schema 7)
+## Initial state (schema 8)
 
-- The company is called "未命名公司" and has one placeholder CEO, "待任命的 CEO", with the title "首席执行官" and responsibility for "全公司".
-- **0** departments, sub-departments, employees, goals/tasks, events, installed Skills, MCP servers, CLIs, or knowledge entries. No demo data is seeded in catalogs or markets either.
-- Change the company name and tagline from the **Company info** button at the top right of the Overview page, or call `PATCH /api/company`.
-- **Assign task** works from any member; the initial CEO can also answer directly without reports.
+- The organization is called "未命名组织" and starts with one ordinary member, "新员工", with the title "普通员工", no reports, and no department. There is no special CEO role.
+- **0** departments, goals/tasks, events, installed Skills, MCP servers, CLIs, or knowledge entries. Department counts come from non-empty department fields. No demo data is seeded in catalogs or markets either.
+- Change the organization name and tagline from **Organization info** at the top of the Overview page, or call `PATCH /api/organization`.
+- **Assign task** is available on every member row; the initial ordinary member can also answer directly without reports.
 - Public sources are queried only when you first open a market or catalog page.
 - Resetting the workspace clears members, tasks, Skills, MCP servers, CLIs, knowledge, and conversations, returning to the initial state above. You can also call `POST /api/reset`. In-progress tasks are marked as failed when the API restarts and can be resent.
-- A migration creates a timestamped backup beside the data file. Schema 6 → 7 removes the old Ant ToolCenter markets, catalogs, and assignments; older schemas also drop sample markets. Members, tasks, and knowledge are preserved where possible.
+- A migration creates a timestamped backup beside the data file. Schema 7 → 8 replaces company data with organization data, removes node types, turns the placeholder CEO into an ordinary member, and preserves membership, tasks, and knowledge. Schema 6 → 7 removes the old Ant ToolCenter markets, catalogs, and assignments; older schemas also drop sample markets.
 
 ## How it works
 
 ### Organization
 
-- The org tree supports expand/collapse, search, adding and editing members, and viewing member profiles.
-- The CEO is responsible for the whole company; leads manage their department or sub-department; employees without reports have no department responsibility. The CEO's direct reports are first-level department leads; their reports are sub-department leads.
-- When adding an employee you only need a name and title. The first time a regular employee gets a report, you must give that employee a department; new employees are placed under their manager's department.
+- The org tree supports expand/collapse, search, adding and editing members, and viewing member profiles. Drag the grip handle to the left of a member onto another member to change their reporting line; moving a member to itself or a descendant is rejected.
+- There is no fixed CEO node or node type. Every member looks and behaves the same way; structure comes only from the reporting line. Any member can have reports. The department field is optional and is used for grouping and overview counts, not permissions. New members inherit their manager's department when it is left blank.
+- Adding a member only needs a name and title; department is optional.
 - Use **Edit profile** in a member profile to maintain the employee's **Responsibilities / System prompt**. This is a multi-line field of up to 8,000 characters defining what the member can do, how they work, and their delivery standards and boundaries. It is supplied when they work on or summarize tasks; the tree and profile show a preview only.
-- Members show "Busy" while planning, executing, or summarizing tasks, and "Idle" otherwise.
+- Members show "Busy" while planning, executing, or summarizing tasks, and "Idle" otherwise. Click a member's busy badge to open the current task conversation. Every org-tree row also has an **Assign task** button that opens the composer with that member preselected.
 
 ### Capabilities and assignments
 
@@ -93,7 +94,7 @@ npm test
 | **CLI** | Global | Query popular engineering CLIs from Homebrew, or register one manually. Shared by everyone. |
 | **Knowledge** | Global or personal | Write a note, upload Markdown, or sync a Yuque document. Global knowledge is visible to everyone; personal knowledge only to the selected member. |
 
-- Select a member in the org chart; the **Capabilities** panel on the right links to that member's **Skill / Knowledge** settings. They can also be managed from the dedicated pages. Personal Skill and knowledge assignments are independent per member.
+- Select a member in the org chart; the **Capabilities** panel on the right shows effective Skills, MCP servers, CLIs, and knowledge, and links to their management pages. Personal Skill and knowledge assignments are independent per member.
 - MCP and CLI are workspace-wide; member profiles do not offer personal MCP/CLI assignments.
 - Uploaded Skill text is stored in the workspace (one file up to 256 KB). Skills.sh Skill text is read without executing embedded scripts or changing the local environment.
 - During a task, Hurricane passes relevant Skill instructions (up to 48,000 characters total, 16,000 per Skill), the 10 most recent knowledge entries (up to 6,000 characters each), and current task context to the model. Capabilities that are not globally installed or not available locally are not injected.
@@ -101,7 +102,7 @@ npm test
 
 ### Tasks, delegation, and reporting
 
-- Click **Assign task**, choose any member, and type a message. Enter sends; Shift + Enter adds a newline. You can also start from an org chart member profile.
+- Click **Assign task** on any org-tree member row (or in the top bar), choose any member, and type a message. Enter sends; Shift + Enter adds a newline.
 - Sending a message creates a task and opens a conversation. A conversation has one root task; follow-up messages append to it. You can ask follow-up questions and watch collaboration progress. Closing the dialog does not stop the task; reopen it from the task center.
 - The model receives up to the last 6 completed question/answer turns in the conversation, with 4,000 characters per question or answer. Tasks and subtasks use the global engine and model selected when the message was sent.
 - **Automatic delegation** — An employee with reports receives the names, titles, responsibilities, and available Skill names of their direct reports during planning, and may decide whether and whom to ask for help. The system only allows delegation to direct reports and validates the target and task text.
@@ -124,9 +125,11 @@ The execution engine is a workspace-level setting: all employees share one prefe
 
 The **Capabilities Market** queries three public sources live and no longer needs Ant ToolCenter or `atc`:
 
-- **Skill — [Skills.sh](https://skills.sh/)**: a public community Skill directory. Keyword search; when the query is empty it shows popular `agent` Skills, 24 per page, with further pages while the source has results. Opening a detail view reads the original `SKILL.md`.
-- **MCP — [official MCP Registry](https://registry.modelcontextprotocol.io/)**: only `active` and `isLatest` remote servers are shown. Results follow the registry cursor across 24-item pages. Installation records a reference to the remote address.
-- **CLI — [Homebrew](https://formulae.brew.sh/)**: a curated set of popular engineering CLIs (git, gh, jq, ripgrep, and more), 24 per page, with formula search, descriptions, and versions.
+- **Skill — [Skills.sh](https://skills.sh/)**: a public community Skill directory. Keyword search; when the query is empty it shows popular `agent` Skills, 20 per page, with further pages while the source has results. Opening a detail view reads the original `SKILL.md`.
+- **MCP — [official MCP Registry](https://registry.modelcontextprotocol.io/)**: only `active` and `isLatest` remote servers are shown. Results follow the registry cursor across 20-item pages. Installation records a reference to the remote address.
+- **CLI — [Homebrew](https://formulae.brew.sh/)**: a curated set of popular engineering CLIs (git, gh, jq, ripgrep, and more), 20 per page, with formula search, descriptions, and versions.
+
+The pagination bar shows a total when the source exposes one (currently Homebrew) and continues to fetch next pages where the source supports it (Skills.sh and MCP).
 
 Query results are cached only in server memory (up to 1,200 recent entries for validating assignments by ID) and are not written to the workspace. After a restart or entry expiry, refresh the catalog before assigning. Queries have timeouts, short retries, and sanitized errors. Skills.sh and Homebrew require internet access; failures show the reason and a retry button. If an individual Homebrew formula temporarily times out, the rest of the page is still shown with an inline notice instead of failing the whole page.
 
@@ -176,15 +179,16 @@ The CLI appears in the catalog and is available to everyone. During tasks, a mod
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| GET | `/api/bootstrap` | Full state (schema 7) |
+| GET | `/api/bootstrap` | Full state (schema 8) |
 | GET | `/api/stream` | SSE state and task snapshots |
 | POST | `/api/marketplaces/search` | Query public catalogs, e.g. `{"kind":"mcp","query":"github","page":1}`; `kind` is `mcp`, `skill`, or `cli` |
 | POST | `/api/marketplaces/detail` | Fetch detail by `{ kind, catalogId }` |
 | POST | `/api/reset` | Reset to a clean workspace |
 | POST | `/api/nodes` | Add a member |
 | PATCH | `/api/nodes/:id` | Edit a member and their responsibilities / prompt |
-| PATCH | `/api/company` | Update company name and tagline |
-| POST | `/api/tasks` | Send `{ message, nodeId?, threadId? }`; defaults to the CEO, and `threadId` continues that employee's conversation |
+| PATCH | `/api/nodes/:id/parent` | Move a member under another member (`{ parentId }`; `null` makes them a root) |
+| PATCH | `/api/organization` | Update organization name and tagline |
+| POST | `/api/tasks` | Send `{ message, nodeId?, threadId? }`; defaults to the first root member, and `threadId` continues that member's conversation |
 | POST | `/api/engine/detect` | Re-scan local Agents and return workspace state |
 | POST | `/api/engine` | Save the global preferred Agent and model, `{ providerId, model? }` |
 | POST | `/api/providers` | Register or configure a manual engine template |
@@ -207,7 +211,8 @@ hurricane/
 │  ├─ orchestrator.js      Tasks, status, threads, interruption recovery
 │  ├─ agent-tasks.js       Employee prompts, context, delegation, summaries
 │  ├─ capabilities.js      Effective global capabilities and assignments
-│  ├─ seed.js              Clean initialization (schema 7), migrations, catalog presets
+│  ├─ organization.js      Member creation, department fields, reparenting validation
+│  ├─ seed.js              Clean initialization (schema 8), migrations, catalog presets
 │  ├─ store.js             Local JSON persistence (atomic writes, corrupt-file backup)
 │  └─ adapters/
 │     ├─ agent.js          Model calls and Skill documents

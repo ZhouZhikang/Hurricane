@@ -140,7 +140,7 @@ export function engineView(state, scan) {
       ? { models: ['sonnet', 'opus', 'haiku'], defaultModel: 'sonnet' } : null;
     const runnable = p.id === 'codex' || p.id === 'claude';
     const models = modelConfig?.models ?? [];
-    const saved = state.company.models?.[p.id];
+    const saved = state.organization.models?.[p.id];
     const model = models.includes(saved) ? saved : modelConfig?.defaultModel || '';
     return { ...p, installation: scan.found[p.id], configured: runnable, credentialConfigured: false,
       adapter: runnable ? 'agent-cli' : 'unavailable', models, model };
@@ -148,10 +148,10 @@ export function engineView(state, scan) {
   const manual = state.providers.filter(p => !isBuiltinAgent(p.id)).map(p => ({
     ...p, installation: null, configured: false, credentialConfigured: false,
   }));
-  const preferred = installed.find(p => p.configured && p.id === state.company.defaultProviderId)
+  const preferred = installed.find(p => p.configured && p.id === state.organization.defaultProviderId)
     ?? installed.find(p => p.configured);
   return {
-    company: { ...state.company, defaultProviderId: preferred?.id ?? '' },
+    organization: { ...state.organization, defaultProviderId: preferred?.id ?? '' },
     providers: [...installed, ...manual],
     agentScan: { checkedAt: scan.checkedAt, missing: scan.missing, failed: scan.failed },
   };

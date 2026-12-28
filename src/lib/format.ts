@@ -1,4 +1,4 @@
-import type { EventKind, Priority, Scope, TaskStatus, NodeType } from '../types';
+import type { EventKind, Priority, Scope, TaskStatus } from '../types';
 
 export function relativeTime(iso: string | null | undefined): string {
   if (!iso) return '—';
@@ -37,13 +37,6 @@ export const priorityMeta: Record<Priority, string> = {
   low: '低优先级',
   medium: '中优先级',
   high: '高优先级',
-};
-
-export const nodeTypeLabel: Record<NodeType, string> = {
-  ceo: 'CEO',
-  dept: '部门负责人',
-  lead: '子部门负责人',
-  employee: '员工',
 };
 
 export const scopeLabel: Record<Scope, string> = {

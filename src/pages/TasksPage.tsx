@@ -228,9 +228,7 @@ export function TasksPage({ state, actions, selectedRootId }: PageProps) {
               <strong>{task.title}</strong>
               <span>
                 {node.name} · {node.role}
-                {node.type === 'employee'
-                  ? node.department ? ` · 所属部门 ${node.department}` : ''
-                  : ` · 负责${node.department}`}
+                {node.department ? ` · 所属部门 ${node.department}` : ''}
               </span>
             </span>
             <span className="task-row-side">

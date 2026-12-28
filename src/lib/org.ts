@@ -85,13 +85,17 @@ export function countOrgMatches(nodes: OrgNode[], query: string): number {
   return nodes.filter((node) => searchText(node, byId).includes(q)).length;
 }
 
-export function treeTypeCounts(nodes: OrgNode[]) {
-  return {
-    departments: nodes.filter((node) => node.type === 'dept').length,
-    subdepartments: nodes.filter((node) => node.type === 'lead').length,
-    employees: nodes.filter((node) => node.type === 'employee').length,
-    total: nodes.length,
-  };
+/** Group members by their department label. Any member can belong to a department. */
+export function departmentGroups(nodes: OrgNode[]): { name: string; members: OrgNode[] }[] {
+  const groups = new Map<string, OrgNode[]>();
+  for (const node of nodes) {
+    const name = node.department.trim();
+    if (!name) continue;
+    const members = groups.get(name) ?? [];
+    members.push(node);
+    groups.set(name, members);
+  }
+  return [...groups.entries()].map(([name, members]) => ({ name, members }));
 }
 
 export function collectSubtreeIds(index: OrgIndex, id: string): string[] {

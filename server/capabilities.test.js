@@ -5,6 +5,7 @@ import { createInitialState, migrateState } from './seed.js';
 
 test('migration coalesces personal tools by catalog ID and preserves global records and skill owners', () => {
   const old = createInitialState();
+  old.schema = 7;
   const personal = { id: 'a', catalogId: 'tool', scope: 'personal', ownerId: 'ceo' };
   const shared = { ...personal, id: 'b', scope: 'global', ownerId: null };
   old.mcpServers = [personal, shared, { ...personal, id: 'c', ownerId: 'staff' }];

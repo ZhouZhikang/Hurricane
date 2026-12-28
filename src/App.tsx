@@ -59,9 +59,9 @@ const NAV_GROUPS: {
   items: { path: string; label: string; icon: LucideIcon; matches: (path: string) => boolean }[];
 }[] = [
   {
-    label: '公司指挥',
+    label: '组织管理',
     items: [
-      { path: '/', label: '公司总览', icon: LayoutDashboard, matches: (path) => path === '/' },
+      { path: '/', label: '组织总览', icon: LayoutDashboard, matches: (path) => path === '/' },
       { path: '/org', label: '组织架构', icon: Network, matches: (path) => path === '/org' },
       { path: '/tasks', label: '任务中心', icon: Workflow, matches: (path) => path === '/tasks' },
     ],
@@ -212,7 +212,7 @@ export default function App() {
 
   useEffect(() => {
     if (!state) return;
-    document.title = `${state.company.name} · Hurricane`;
+    document.title = `${state.organization.name} · Hurricane`;
   }, [state]);
 
   useEffect(() => {
@@ -362,10 +362,10 @@ export default function App() {
   return (
     <div className="app-shell">
       <header className="workbench-header">
-        <button className="workbench-brand" onClick={() => navigate('/')} aria-label="Hurricane 公司总览">
+        <button className="workbench-brand" onClick={() => navigate('/')} aria-label="Hurricane 组织总览">
           <Tornado size={28} strokeWidth={2.6} /> Hurricane
         </button>
-        <span className="workbench-company">{state.company.name}</span>
+        <span className="workbench-organization">{state.organization.name}</span>
         <span className="workbench-count">{state.nodes.length} 位 AI 成员{activeGoals ? ` · ${activeGoals} 个任务运行中` : ''}</span>
         <button className="btn btn-primary" onClick={() => openGoal()}><Plus size={17} />布置任务</button>
       </header>
@@ -403,7 +403,7 @@ export default function App() {
             </span>
             <div>
               <strong>{sideStatus(sseStatus)}</strong>
-              <span>{state.providers.find(p => p.id === state.company.defaultProviderId)?.name ?? '未选择引擎'} · v{state.meta.version}</span>
+              <span>{state.providers.find(p => p.id === state.organization.defaultProviderId)?.name ?? '未选择引擎'} · v{state.meta.version}</span>
             </div>
             <span className="live-dot" />
           </div>

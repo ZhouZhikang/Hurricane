@@ -20,7 +20,9 @@ function progress(task: Task, collaborators: string[]) {
 }
 
 export function GoalComposer({ state, prefill, onClose, onDone }: GoalComposerProps) {
-  const [assigneeId, setAssigneeId] = useState(prefill?.nodeId ?? state.company.ceoId);
+  const [assigneeId, setAssigneeId] = useState(
+    prefill?.nodeId ?? state.nodes.find((node) => !node.parentId)?.id ?? state.nodes[0]?.id ?? '',
+  );
   const [threadId, setThreadId] = useState(prefill?.threadId);
   const [message, setMessage] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -29,7 +31,7 @@ export function GoalComposer({ state, prefill, onClose, onDone }: GoalComposerPr
   const log = useRef<HTMLDivElement>(null);
   const members = useMemo(() => new Map(state.nodes.map(n => [n.id, n])), [state.nodes]);
   const target = members.get(assigneeId);
-  const provider = state.providers.find(p => p.id === state.company.defaultProviderId);
+  const provider = state.providers.find(p => p.id === state.organization.defaultProviderId);
   const conversationTask = threadId ? state.tasks.find(task => task.id === threadId) : undefined;
   const legacyTurns = useMemo(
     () => threadId && !conversationTask

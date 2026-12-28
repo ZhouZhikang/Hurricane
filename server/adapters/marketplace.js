@@ -1,4 +1,4 @@
-const pageSize = 24;
+const pageSize = 20;
 const skillLimit = 200;
 
 const sources = {

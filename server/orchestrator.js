@@ -76,8 +76,8 @@ function childTaskTitle(node) {
   return dutyPreview(node) || `推进${node.role}相关工作`;
 }
 
-export function createRootTask(state, { title, brief = '', priority = 'medium', nodeId = state.company.ceoId }) {
-  const assignee = getNode(state, nodeId) ?? getNode(state, state.company.ceoId);
+export function createRootTask(state, { title, brief = '', priority = 'medium', nodeId = state.nodes.find((node) => !node.parentId)?.id ?? state.nodes[0]?.id }) {
+  const assignee = getNode(state, nodeId) ?? state.nodes.find((node) => !node.parentId) ?? state.nodes[0];
   if (!assignee) throw new Error('No assignee available');
   const id = rid('task');
   const createdAt = iso();
@@ -177,7 +177,7 @@ export function buildManagerResult(state, task) {
 
 function globalProvider(state) {
   const provider =
-    state.providers.find((item) => item.id === state.company.defaultProviderId) ??
+    state.providers.find((item) => item.id === state.organization.defaultProviderId) ??
     state.providers.find((item) => item.configured) ??
     state.providers[0];
   if (!provider) throw new Error('尚未配置全局执行引擎');
@@ -213,7 +213,7 @@ export async function simulateTask(state, rootTaskId, onChange = () => {}, opts 
         task.startedAt = iso();
         onChange();
       }
-      await wait(nodeId === state.company.ceoId ? 720 : 520);
+      await wait(task.depth === 0 ? 720 : 520);
 
       const childTasks = children.map((child) => createChildTask(state, task, child));
       task.status = 'running';
@@ -231,7 +231,7 @@ export async function simulateTask(state, rootTaskId, onChange = () => {}, opts 
 
       task.status = 'summarizing';
       onChange();
-      await wait(node.type === 'ceo' ? 900 : node.type === 'dept' ? 760 : 640);
+      await wait(task.depth === 0 ? 900 : 640);
 
       const provider = opts.provider ?? globalProvider(state);
       const runtime = getRuntime(provider);
@@ -254,10 +254,7 @@ export async function simulateTask(state, rootTaskId, onChange = () => {}, opts 
           actorId: node.id,
           taskId: task.id,
           rootId: task.rootId,
-          message:
-            node.id === state.company.ceoId
-              ? `${node.name} 已完成最终汇总：「${goalTitle}」全部完成。`
-              : `${node.name} 向任务发起人提交结果：「${goalTitle}」全部完成。`,
+          message: `${node.name} 已完成最终汇总：「${goalTitle}」全部完成。`,
         });
       } else {
         const parentNode = getNode(state, node.parentId);
@@ -334,7 +331,7 @@ export function failTaskTree(state, rootTaskId, reason) {
     const rootTask = findTask(state, rootTaskId);
     pushEvent(state, {
       kind: 'failed',
-      targetId: rootTask?.nodeId ?? state.company.ceoId,
+      targetId: rootTask?.nodeId ?? state.nodes.find((node) => !node.parentId)?.id ?? null,
       taskId: rootTaskId,
       rootId: rootTaskId,
       message: `任务「${rootTask?.title ?? '未命名目标'}」未完成：${reason}`,
@@ -385,7 +382,8 @@ export function recoverInterruptedTasks(state) {
  * and events are deterministic so the first paint already tells a story.
  */
 export function appendSeedGoal(state, { idPrefix, title, brief, priority, createdAt, completedAt }) {
-  const ceo = getNode(state, state.company.ceoId);
+  const ceo = state.nodes.find((node) => !node.parentId) ?? state.nodes[0];
+  if (!ceo) return;
   const rootId = `${idPrefix}--ceo`;
   const rootTask = {
     id: rootId,
@@ -444,7 +442,7 @@ export function appendSeedGoal(state, { idPrefix, title, brief, priority, create
       kind: 'assign',
       targetId: ceo.id,
       taskId: rootId,
-      message: `CEO ${ceo.name} 收到目标「${title}」`,
+      message: `${ceo.name} 收到目标「${title}」`,
     },
   ];
 

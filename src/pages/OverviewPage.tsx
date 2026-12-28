@@ -3,8 +3,8 @@ import { ArrowRight, ArrowUpRight, Building2, ListTodo, Send, Target, Users } fr
 import type { AppState, Task } from '../types';
 import type { AppActions } from '../lib/actions';
 import { Avatar, EmptyState, ProgressBar, TaskStatusBadge } from '../components/ui';
-import { CompanyModal } from '../components/CompanyModal';
-import { buildOrgIndex, collectSubtreeIds, treeTypeCounts } from '../lib/org';
+import { OrganizationModal } from '../components/OrganizationModal';
+import { buildOrgIndex, departmentGroups } from '../lib/org';
 import { isActiveStatus } from '../lib/format';
 
 interface PageProps {
@@ -21,7 +21,7 @@ function rootProgress(tasks: Task[], root: Task): { percent: number; complete: n
 }
 
 export function OverviewPage({ state, actions }: PageProps) {
-  const [companyOpen, setCompanyOpen] = useState(false);
+  const [organizationOpen, setOrganizationOpen] = useState(false);
   const org = useMemo(() => buildOrgIndex(state.nodes), [state.nodes]);
   const rootTasks = useMemo(
     () =>
@@ -31,35 +31,24 @@ export function OverviewPage({ state, actions }: PageProps) {
     [state.tasks],
   );
   const activeRoots = rootTasks.filter((task) => isActiveStatus(task.status));
-  const departments = state.nodes.filter((node) => node.type === 'dept');
-  const ceo = org.byId.get(state.company.ceoId) ?? state.nodes[0];
-  const stats = treeTypeCounts(state.nodes);
-  const engine = state.providers.find((provider) => provider.id === state.company.defaultProviderId);
+  const departments = departmentGroups(state.nodes);
+  const rootMember = state.nodes.find((node) => !node.parentId) ?? state.nodes[0];
+  const workingCount = state.nodes.filter((node) => node.status === 'working').length;
+  const engine = state.providers.find((provider) => provider.id === state.organization.defaultProviderId);
 
-  if (!ceo) return null;
-
-  const departmentRows = departments.map((department) => {
-    const ids = collectSubtreeIds(org, department.id);
-    const children = org.childrenOf(department.id);
-    return {
-      department,
-      members: ids.length,
-      subdepartments: children.filter((child) => child.type === 'lead').length,
-      directEmployees: children.filter((child) => child.type === 'employee').length,
-    };
-  });
+  if (!rootMember) return null;
 
   return (
     <div className="page page-overview page-overview-simple">
       <header className="page-head">
         <div>
-          <h1 className="page-title">{state.company.name}</h1>
-          <p className="page-sub">{state.company.tagline || '把目标交给团队，逐级拆解，按时汇报。'}</p>
+          <h1 className="page-title">{state.organization.name}</h1>
+          <p className="page-sub">{state.organization.tagline || '把目标交给团队，逐级拆解，按时汇报。'}</p>
         </div>
         <div className="page-head-actions">
-          <button type="button" className="btn btn-secondary" onClick={() => setCompanyOpen(true)}>
+          <button type="button" className="btn btn-secondary" onClick={() => setOrganizationOpen(true)}>
             <Building2 size={15} />
-            公司信息
+            组织信息
           </button>
           <button type="button" className="btn btn-secondary" onClick={() => actions.navigate('/org')}>
             <Users size={15} />
@@ -68,13 +57,12 @@ export function OverviewPage({ state, actions }: PageProps) {
         </div>
       </header>
 
-      <section className="card ov-intro" aria-label="公司简介">
+      <section className="card ov-intro" aria-label="组织简介">
         <div className="ov-intro-copy">
-          <span className="eyebrow">公司简介</span>
-          <h2>一家由 AI 员工组成的公司。</h2>
+          <span className="eyebrow">组织简介</span>
+          <h2>一个由 AI 成员组成的组织。</h2>
           <p>
-            员工根据技能直接回复，也可以请下属协助后汇总结果。现在由
-            <strong> {ceo.name}</strong> 负责整个公司的组织与经营。
+            成员可以直接处理任务，也可以请下属协作；任务从根成员逐级拆解，完成后逐级汇总。
           </p>
         </div>
         <dl className="ov-meta">
@@ -83,34 +71,34 @@ export function OverviewPage({ state, actions }: PageProps) {
             <dd>{engine?.name ?? '未检测到'}</dd>
           </div>
           <div>
-            <dt>公司负责人</dt>
-            <dd>{ceo.name}</dd>
+            <dt>部门</dt>
+            <dd>{departments.length} 个</dd>
           </div>
           <div>
             <dt>成员总数</dt>
-            <dd>{stats.total} 人</dd>
+            <dd>{state.nodes.length} 人</dd>
           </div>
         </dl>
       </section>
 
-      <section className="stat-grid ov-stat-grid" aria-label="公司概况">
+      <section className="stat-grid ov-stat-grid" aria-label="组织概况">
         <div className="card stat-card stat-blue">
           <div className="stat-card-top">
             <span className="stat-icon"><Building2 size={17} strokeWidth={1.8} /></span>
             <span className="stat-label">部门</span>
           </div>
           <strong className="stat-value">{departments.length}</strong>
-          <span className="stat-sub">
-            {stats.departments} 个一级部门 · {stats.subdepartments} 个子部门
-          </span>
+          <span className="stat-sub">按成员所属部门统计</span>
         </div>
         <div className="card stat-card stat-lime">
           <div className="stat-card-top">
             <span className="stat-icon"><Users size={17} strokeWidth={1.8} /></span>
             <span className="stat-label">成员</span>
           </div>
-          <strong className="stat-value">{stats.total}</strong>
-          <span className="stat-sub">{stats.employees} 位员工 · {stats.subdepartments} 位子部门负责人</span>
+          <strong className="stat-value">{state.nodes.length}</strong>
+          <span className="stat-sub">
+            {workingCount > 0 ? `${workingCount} 位忙碌 · ${state.nodes.length - workingCount} 位空闲` : '全员空闲'}
+          </span>
         </div>
         <div className="card stat-card stat-amber">
           <div className="stat-card-top">
@@ -126,18 +114,18 @@ export function OverviewPage({ state, actions }: PageProps) {
         <div className="panel-head">
           <div>
             <h2>部门</h2>
-            <p className="ov-section-sub">每个一级部门共有多少成员（含负责人）。</p>
+            <p className="ov-section-sub">按成员资料里的部门字段统计。</p>
           </div>
           <button type="button" className="text-button" onClick={() => actions.navigate('/org')}>
             查看组织架构 <ArrowUpRight size={14} />
           </button>
         </div>
-        {departmentRows.length === 0 ? (
+        {departments.length === 0 ? (
           <div className="ov-empty">
             <EmptyState
               icon={Building2}
               title="还没有部门"
-              description="可先添加员工，首次为员工添加下属时再设置部门。"
+              description="编辑成员资料，填写部门字段即可把成员归到部门。"
               action={
                 <button type="button" className="btn btn-primary btn-sm" onClick={() => actions.navigate('/org')}>
                   <Users size={15} />
@@ -148,27 +136,27 @@ export function OverviewPage({ state, actions }: PageProps) {
           </div>
         ) : (
           <div className="ov-dept-grid">
-            {departmentRows.map(({ department, members, subdepartments, directEmployees }) => (
+            {departments.map(({ name, members }) => (
               <button
                 type="button"
                 className="ov-dept-card"
-                key={department.id}
+                key={name}
                 onClick={() => actions.navigate('/org')}
               >
                 <span className="ov-dept-head">
-                  <Avatar node={department} size="md" />
+                  <Avatar node={members[0]} size="md" />
                   <span>
-                    <strong>{department.department || department.role}</strong>
-                    <small>负责人 {department.name}</small>
+                    <strong>{name}</strong>
+                    <small>{members[0].name} 等 {members.length} 位成员</small>
                   </span>
                 </span>
                 <span className="ov-dept-count">
-                  <strong>{members}</strong>
+                  <strong>{members.length}</strong>
                   <span>位成员</span>
                 </span>
                 <span className="ov-dept-foot">
-                  {subdepartments > 0 ? `${subdepartments} 个小组` : '扁平团队'}
-                  {directEmployees > 0 ? ` · ${directEmployees} 位直属员工` : ''}
+                  {members.slice(0, 4).map((member) => member.name).join('、')}
+                  {members.length > 4 ? ' …' : ''}
                 </span>
                 <ArrowRight size={14} className="ov-dept-arrow" />
               </button>
@@ -205,7 +193,7 @@ export function OverviewPage({ state, actions }: PageProps) {
           <div className="ov-task-list">
             {activeRoots.slice(0, 6).map((root) => {
               const progress = rootProgress(state.tasks, root);
-              const owner = org.byId.get(root.nodeId) ?? ceo;
+              const owner = org.byId.get(root.nodeId) ?? rootMember;
               return (
                 <button
                   type="button"
@@ -237,14 +225,14 @@ export function OverviewPage({ state, actions }: PageProps) {
           </div>
         )}
       </section>
-      {companyOpen ? (
-        <CompanyModal
+      {organizationOpen ? (
+        <OrganizationModal
           state={state}
-          onClose={() => setCompanyOpen(false)}
+          onClose={() => setOrganizationOpen(false)}
           onSaved={(nextState) => {
             actions.updateState(nextState);
-            setCompanyOpen(false);
-            actions.toast('公司信息已更新');
+            setOrganizationOpen(false);
+            actions.toast('组织信息已更新');
           }}
         />
       ) : null}

@@ -1,5 +1,4 @@
 export type Scope = 'global' | 'personal';
-export type NodeType = 'ceo' | 'dept' | 'lead' | 'employee';
 export type NodeStatus = 'online' | 'working';
 export type TaskStatus = 'queued' | 'planning' | 'running' | 'summarizing' | 'done' | 'failed';
 export type Priority = 'low' | 'medium' | 'high';
@@ -11,7 +10,6 @@ export interface OrgNode {
   parentId: string | null;
   name: string;
   role: string;
-  type: NodeType;
   department: string;
   unit: string;
   avatarHue: number;
@@ -189,16 +187,16 @@ export interface MarketAdapterMeta {
   supports: string[];
 }
 
-export interface Company {
+export interface Organization {
   name: string;
-  ceoId: string;
   defaultProviderId: string;
   tagline: string;
+  models?: Record<string, string>;
 }
 
 export interface AppState {
   schema: number;
-  company: Company;
+  organization: Organization;
   nodes: OrgNode[];
   providers: Provider[];
   agentScan: {

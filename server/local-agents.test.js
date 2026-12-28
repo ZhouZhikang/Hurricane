@@ -61,10 +61,10 @@ test('legacy connected flags and custom commands cannot masquerade as installed 
   const view = engineView(state, { found: {}, checkedAt: 'now', missing: [], failed: [] });
   assert.deepEqual(view.providers.map(p => p.id), ['prov-1']);
   assert.equal(view.providers[0].configured, false);
-  assert.equal(view.company.defaultProviderId, '');
-  assert.equal(state.company.defaultProviderId, 'deepseek-harness');
+  assert.equal(view.organization.defaultProviderId, '');
+  assert.equal(state.organization.defaultProviderId, 'deepseek-harness');
   const next = engineView(state, { found: { codex: { path: '/tools/codex', version: '1.0.0' } } });
-  assert.equal(next.company.defaultProviderId, 'codex');
+  assert.equal(next.organization.defaultProviderId, 'codex');
   assert.equal(next.providers.find(p => p.id === 'codex').installation.version, '1.0.0');
   assert.ok(!JSON.stringify(state).includes('/tools/codex'));
 });
@@ -95,12 +95,12 @@ test('only listed model IDs or the configured default are exposed, and preferenc
   const codex = await codexModels(dir);
   assert.deepEqual(codex, { models: ['example-a', 'example-b'], defaultModel: 'example-a' });
   const state = createInitialState();
-  state.company.models = { codex: 'example-b', claude: 'opus' };
+  state.organization.models = { codex: 'example-b', claude: 'opus' };
   const scan = { codex, found: { codex: {}, claude: {}, gemini: {} } };
   const view = engineView(state, scan);
   assert.equal(view.providers.find(p => p.id === 'codex').model, 'example-b');
   assert.equal(view.providers.find(p => p.id === 'claude').model, 'opus');
   assert.equal(view.providers.find(p => p.id === 'gemini').adapter, 'unavailable');
-  state.company.models.codex = 'not-in-list';
+  state.organization.models.codex = 'not-in-list';
   assert.equal(engineView(state, scan).providers.find(p => p.id === 'codex').model, 'example-a');
 });

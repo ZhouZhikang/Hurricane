@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { globalAssignment, uploadedSkill } from './capabilities.js';
 import { getDataFile, loadState, saveState } from './store.js';
-import { addReport, setDepartment, syncEmployeeDepartments } from './organization.js';
+import { addReport, setDepartment, reparentNode } from './organization.js';
 import { createInitialState } from './seed.js';
 import {
   createRootTask,
@@ -76,10 +76,9 @@ function normalizeConversationThreads(workspace) {
 }
 
 const recovered = recoverInterruptedTasks(state);
-const departmentsChanged = syncEmployeeDepartments(state.nodes);
 syncNodeStatus(state);
 const conversationsChanged = normalizeConversationThreads(state);
-if (recovered || departmentsChanged || conversationsChanged) {
+if (recovered || conversationsChanged) {
   saveState(state);
 }
 
@@ -206,10 +205,10 @@ app.post('/api/tasks', (req, res) => {
   const message = typeof body.message === 'string' ? body.message.trim() :
     [cleanText(body.title, 120), cleanText(body.brief, 8000)].filter(Boolean).join('\n');
   if (!message || message.length > 16000) return res.status(400).json({ error: '请输入 1 至 16000 个字符。' });
-  const nodeId = cleanText(body.nodeId, 80) || state.company.ceoId;
+  const nodeId = cleanText(body.nodeId, 80) || state.nodes.find((node) => !node.parentId)?.id || state.nodes[0]?.id;
   if (!getNode(state, nodeId)) return res.status(400).json({ error: '请选择有效的任务负责人' });
   const view = engineView(state, agentScan);
-  const provider = view.providers.find(p => p.id === view.company.defaultProviderId && p.adapter === 'agent-cli');
+  const provider = view.providers.find(p => p.id === view.organization.defaultProviderId && p.adapter === 'agent-cli');
   if (!provider) return res.status(503).json({ error: '请在执行引擎中配置可用的 Codex 或 Claude Code。' });
   if (running.size >= 4) return res.status(429).json({ error: '当前任务较多，请稍后重试。' });
   const threadId = cleanText(body.threadId, 80);
@@ -280,10 +279,17 @@ app.post('/api/nodes', (req, res) => {
     status: 'online',
   };
   const error = addReport(state, parent, node, {
-    appointment: cleanText(body.appointment),
     department: cleanText(body.department, 60),
-    parentDepartment: cleanText(body.parentDepartment, 60),
   });
+  if (error) return res.status(400).json({ error });
+  commitFull(req, res);
+});
+
+app.patch('/api/nodes/:id/parent', (req, res) => {
+  const node = getNode(state, req.params.id);
+  if (!node) return res.status(404).json({ error: '节点不存在' });
+  const parentId = req.body?.parentId === null ? null : cleanText(req.body?.parentId, 80);
+  const error = reparentNode(state, node, parentId);
   if (error) return res.status(400).json({ error });
   commitFull(req, res);
 });
@@ -302,22 +308,21 @@ app.patch('/api/nodes/:id', (req, res) => {
     changes[field] = value;
   }
   if (typeof body.department === 'string') {
-    const error = setDepartment(state, node, cleanText(body.department, 60));
-    if (error) return res.status(400).json({ error });
+    setDepartment(node, cleanText(body.department, 60));
   }
   Object.assign(node, changes);
   commitFull(req, res);
 });
 
-app.patch('/api/company', (req, res) => {
+app.patch('/api/organization', (req, res) => {
   const body = req.body ?? {};
   if (typeof body.name === 'string') {
     const name = body.name.trim().slice(0, 40);
-    if (!name) return res.status(400).json({ error: '公司名称不能为空' });
-    state.company.name = name;
+    if (!name) return res.status(400).json({ error: '组织名称不能为空' });
+    state.organization.name = name;
   }
   if (typeof body.tagline === 'string') {
-    state.company.tagline = body.tagline.trim().slice(0, 120);
+    state.organization.tagline = body.tagline.trim().slice(0, 120);
   }
   commitFull(req, res);
 });
@@ -342,9 +347,9 @@ app.post('/api/engine', async (req, res) => {
   if (provider?.adapter !== 'agent-cli') return res.status(400).json({ error: '此 Agent 暂不支持对话执行。' });
   if (req.body.model !== undefined) {
     if (!provider.models.includes(req.body.model)) return res.status(400).json({ error: '该引擎没有此模型，请重新检测。' });
-    state.company.models = { ...state.company.models, [providerId]: req.body.model };
+    state.organization.models = { ...state.organization.models, [providerId]: req.body.model };
   }
-  state.company.defaultProviderId = providerId;
+  state.organization.defaultProviderId = providerId;
   commitFull(req, res);
 });
 

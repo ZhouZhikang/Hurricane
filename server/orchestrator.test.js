@@ -14,16 +14,17 @@ function addNode(state, node) {
   });
 }
 
-test('initial workspace is a clean CEO scaffold with open markets and no demo entries', () => {
+test('initial workspace is a clean ordinary-member scaffold with open markets and no demo entries', () => {
   const state = createInitialState();
-  assert.equal(state.schema, 7);
+  assert.equal(state.schema, 8);
   assert.equal(state.nodes.length, 1);
-  const ceo = state.nodes[0];
-  assert.equal(ceo.id, state.company.ceoId);
-  assert.equal(ceo.type, 'ceo');
-  assert.equal(ceo.department, '全公司');
-  assert.equal(state.company.name, '未命名公司');
-  assert.equal(ceo.name, '待任命的 CEO');
+  const member = state.nodes[0];
+  assert.equal(member.id, 'member-1');
+  assert.equal(member.parentId, null);
+  assert.equal(member.department, '');
+  assert.equal(state.organization.name, '未命名组织');
+  assert.equal(member.name, '新员工');
+  assert.equal(member.role, '普通员工');
   assert.equal(state.tasks.length, 0);
   assert.equal(state.events.length, 0);
   assert.equal(state.skills.length, 0);
@@ -32,9 +33,11 @@ test('initial workspace is a clean CEO scaffold with open markets and no demo en
   assert.equal(state.cliTools.length, 0);
   assert.ok(state.providers.length > 0);
   assert.ok(state.providers.every((provider) => provider.id));
-  assert.equal(state.company.defaultProviderId, 'deepseek-harness');
+  assert.equal(state.organization.defaultProviderId, 'deepseek-harness');
   assert.ok(state.providers.some((provider) => provider.id === 'deepseek-harness'));
-  assert.equal('providerId' in ceo, false);
+  assert.equal('providerId' in member, false);
+  assert.equal('type' in member, false);
+  assert.equal('ceoId' in state.organization, false);
   assert.deepEqual([state.skillCatalog, state.mcpCatalog, state.cliCatalog], [[], [], []]);
   assert.deepEqual(state.marketplaces, []);
 });
@@ -43,13 +46,13 @@ test('older seeded schemas are replaced by the clean workspace', () => {
   for (const schema of [1, 2]) {
     const oldState = createInitialState();
     oldState.schema = schema;
-    oldState.nodes.push({ id: 'legacy', parentId: 'ceo', name: '旧成员', role: '旧职位', type: 'dept' });
+    oldState.nodes.push({ id: 'legacy', parentId: 'member-1', name: '旧成员', role: '旧职位', type: 'dept' });
     oldState.tasks.push({ id: 'legacy-task' });
 
     const migrated = migrateState(oldState);
-    assert.equal(migrated.schema, 7);
+    assert.equal(migrated.schema, 8);
     assert.equal(migrated.nodes.length, 1);
-    assert.equal(migrated.nodes[0].name, '待任命的 CEO');
+    assert.equal(migrated.nodes[0].name, '新员工');
     assert.equal(migrated.tasks.length, 0);
     assert.equal(oldState.schema, schema, 'migration must not mutate the old snapshot');
     assert.equal(oldState.nodes.length, 2);
@@ -63,11 +66,11 @@ test('schema 3 keeps the workspace and gains the CLI catalog', () => {
   oldState.schema = 3;
   delete oldState.cliCatalog;
   delete oldState.cliTools;
-  oldState.nodes.push({ id: 'kept-member', parentId: 'ceo', name: '保留成员', role: '产品负责人', type: 'dept' });
+  oldState.nodes.push({ id: 'kept-member', parentId: 'member-1', name: '保留成员', role: '产品负责人', type: 'dept' });
   oldState.tasks.push({ id: 'kept-task' });
 
   const migrated = migrateState(oldState);
-  assert.equal(migrated.schema, 7);
+  assert.equal(migrated.schema, 8);
   assert.equal(migrated.nodes.length, 2);
   assert.equal(migrated.tasks.length, 1);
   assert.deepEqual(migrated.cliCatalog, []);
@@ -81,7 +84,11 @@ test('schema 3 keeps the workspace and gains the CLI catalog', () => {
 test('schema 4 keeps the workspace and migrates runtime binding to a global setting', () => {
   const oldState = createInitialState();
   oldState.schema = 4;
-  oldState.company.defaultProviderId = 'deepseek';
+  oldState.organization = {
+    name: '未命名公司',
+    defaultProviderId: 'deepseek',
+    tagline: '设置 CEO 与团队，把目标逐级拆解，把汇报逐级汇总。',
+  };
   oldState.providers = oldState.providers.map((provider) =>
     provider.id === 'deepseek-harness'
       ? {
@@ -99,7 +106,7 @@ test('schema 4 keeps the workspace and migrates runtime binding to a global sett
   oldState.nodes[0].providerId = 'deepseek';
   oldState.nodes.push({
     id: 'kept-member',
-    parentId: 'ceo',
+    parentId: 'member-1',
     name: '保留成员',
     role: '产品负责人',
     type: 'dept',
@@ -113,8 +120,8 @@ test('schema 4 keeps the workspace and migrates runtime binding to a global sett
   oldState.tasks.push({ id: 'kept-task' });
 
   const migrated = migrateState(oldState);
-  assert.equal(migrated.schema, 7);
-  assert.equal(migrated.company.defaultProviderId, 'deepseek-harness');
+  assert.equal(migrated.schema, 8);
+  assert.equal(migrated.organization.defaultProviderId, 'deepseek-harness');
   assert.ok(migrated.providers.some((provider) => provider.id === 'deepseek-harness'));
   assert.ok(migrated.providers.every((provider) => provider.id !== 'deepseek'));
   assert.equal(migrated.nodes.length, 2);
@@ -127,7 +134,7 @@ test('schema 4 keeps the workspace and migrates runtime binding to a global sett
 
 test('a goal fans out through a manager chain and rolls reports back to the CEO', async () => {
   const state = createInitialState();
-  addNode(state, { id: 'dept-product', parentId: 'ceo', name: '周予安', role: '产品负责人', type: 'dept', department: '产品部', unit: '定义产品价值' });
+  addNode(state, { id: 'dept-product', parentId: 'member-1', name: '周予安', role: '产品负责人', type: 'dept', department: '产品部', unit: '定义产品价值' });
   addNode(state, { id: 'lead-delivery', parentId: 'dept-product', name: '陈墨', role: '体验设计组长', type: 'lead', department: '体验设计组', unit: '交付体验方案' });
   addNode(state, { id: 'emp-builder', parentId: 'lead-delivery', name: '白露', role: '视觉设计师', type: 'employee', department: '', unit: '完成视觉与交互交付' });
 
@@ -153,7 +160,7 @@ test('a goal fans out through a manager chain and rolls reports back to the CEO'
   assert.equal(rootTask.status, 'done');
   assert.equal(rootTask.parentId, null);
   assert.match(rootTask.result, /最终汇总（1 份汇报）/);
-  assert.match(rootTask.result, /综合判断/);
+  assert.match(rootTask.result, /已完成交叉校验/);
 
   const deptTask = tree.find((task) => task.nodeId === 'dept-product');
   assert.match(deptTask.result, /汇总（1 份汇报）/);
@@ -168,7 +175,7 @@ test('a goal fans out through a manager chain and rolls reports back to the CEO'
 
 test('a task can be assigned to a department manager and run a chain below them', async () => {
   const state = createInitialState();
-  addNode(state, { id: 'dept-product', parentId: 'ceo', name: '周予安', role: '产品负责人', type: 'dept', department: '产品部', unit: '定义产品价值' });
+  addNode(state, { id: 'dept-product', parentId: 'member-1', name: '周予安', role: '产品负责人', type: 'dept', department: '产品部', unit: '定义产品价值' });
   addNode(state, { id: 'emp-builder', parentId: 'dept-product', name: '白露', role: '产品设计师', type: 'employee', department: '', unit: '完成交互与视觉交付' });
 
   const root = createRootTask(state, {
@@ -181,7 +188,7 @@ test('a task can be assigned to a department manager and run a chain below them'
   const tree = state.tasks.filter((task) => task.rootId === root.id);
   assert.equal(tree.length, 2);
   assert.equal(tree.find((task) => task.id === root.id).nodeId, 'dept-product');
-  assert.equal(tree.some((task) => task.nodeId === 'ceo'), false);
+  assert.equal(tree.some((task) => task.nodeId === 'member-1'), false);
   assert.ok(tree.every((task) => task.status === 'done'));
   assert.ok(tree.every((task) => typeof task.result === 'string' && task.result.length > 20));
   assert.ok(state.events.some((event) => event.rootId === root.id && event.kind === 'complete'));
@@ -189,7 +196,7 @@ test('a task can be assigned to a department manager and run a chain below them'
 
 test('a leaf member can receive a task directly and finish it themselves', async () => {
   const state = createInitialState();
-  addNode(state, { id: 'emp-solo', parentId: 'ceo', name: '独立成员', role: '研究员', type: 'employee', department: '', unit: '完成资料研究' });
+  addNode(state, { id: 'emp-solo', parentId: 'member-1', name: '独立成员', role: '研究员', type: 'employee', department: '', unit: '完成资料研究' });
 
   const root = createRootTask(state, {
     title: '整理一份研究备忘',
@@ -208,7 +215,7 @@ test('a leaf member can receive a task directly and finish it themselves', async
 
 test('a long responsibility prompt reaches the child brief while its task title stays short', async () => {
   const state = createInitialState();
-  addNode(state, { id: 'dept-product', parentId: 'ceo', name: '产品负责人', role: '产品负责人', type: 'dept', department: '产品部', unit: '统筹产品方向' });
+  addNode(state, { id: 'dept-product', parentId: 'member-1', name: '产品负责人', role: '产品负责人', type: 'dept', department: '产品部', unit: '统筹产品方向' });
   const prompt = [
     '你是 Hurricane 的资深品牌设计师，负责把抽象的需求转成清晰、可落地的视觉与体验方案。',
     '工作方式：先确认目标用户与成功标准，再给出信息架构、关键流程、设计取舍与验收说明。',

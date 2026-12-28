@@ -8,8 +8,8 @@ import { AgentError } from './adapters/agent.js';
 function setup() {
   const state = createInitialState();
   state.nodes.push(
-    { id: 'sales', name: '销售', parentId: 'ceo' },
-    { id: 'design', name: '设计', parentId: 'ceo' },
+    { id: 'sales', name: '销售', parentId: 'member-1' },
+    { id: 'design', name: '设计', parentId: 'member-1' },
     { id: 'quote', name: '报价员', parentId: 'sales' },
   );
   const root = createRootTask(state, { title: '报价', brief: '三个杯子总价多少？' });
@@ -28,11 +28,11 @@ const plan = (answer, ...ids) => JSON.stringify({ answer, delegate: ids.map(node
 
 test('a manager can answer directly, with scoped instructions, knowledge and recent turns only', async () => {
   const { state, root, run } = setup();
-  state.skills.push({ name: '报价', catalogId: 'upload-1', scope: 'personal', ownerId: 'ceo' });
+  state.skills.push({ name: '报价', catalogId: 'upload-1', scope: 'personal', ownerId: 'member-1' });
   state.skillCatalog.push({ id: 'upload-1', content: '单价37' });
   state.knowledge.push({ scope: 'global', title: '免运费', content: '包邮' },
     { scope: 'personal', ownerId: 'quote', title: '内部说明', content: '其他员工的知识' });
-  const previous = { nodeId: 'ceo', status: 'done', threadId: root.id, result: '好的', brief: '只报总价' };
+  const previous = { nodeId: 'member-1', status: 'done', threadId: root.id, result: '好的', brief: '只报总价' };
   state.tasks.unshift(previous, { ...previous, threadId: 'other' }, { ...previous, status: 'failed' });
   await run((input, decide) => {
     assert.equal(decide, true);
@@ -69,7 +69,7 @@ test('delegation selects direct reports only, uses the same model and rolls real
     if (decide) {
       assert.equal(skills.length, 0);
       assert.doesNotMatch(JSON.stringify(directReports), /内部价格为37/);
-      return plan('', employee.id === 'ceo' ? 'sales' : 'quote');
+      return plan('', employee.id === 'member-1' ? 'sales' : 'quote');
     }
     if (employee.id === 'quote') {
       assert.equal(skills[0].content, '内部价格为37');
@@ -78,7 +78,7 @@ test('delegation selects direct reports only, uses the same model and rolls real
     assert.equal(answers.length, 1);
     return employee.name + '确认 ' + answers[0].result;
   });
-  assert.deepEqual(calls, ['ceo', 'sales', 'quote', 'sales', 'ceo']);
+  assert.deepEqual(calls, ['member-1', 'sales', 'quote', 'sales', 'member-1']);
   assert.match(root.result, /销售确认 37 x 3 = 111/);
   assert.ok(snapshots.includes('summarizing'));
   assert.equal(state.tasks.length, 3);
@@ -86,7 +86,7 @@ test('delegation selects direct reports only, uses the same model and rolls real
 });
 
 test('invalid, duplicate or indirect assignments never create child tasks', async () => {
-  for (const output of ['bad json', plan(''), plan('', 'sales', 'sales'), plan('', 'quote'), plan('', 'ceo')]) {
+  for (const output of ['bad json', plan(''), plan('', 'sales', 'sales'), plan('', 'quote'), plan('', 'member-1')]) {
     const { state, run } = setup();
     await assert.rejects(run(() => output), AgentError);
     assert.equal(state.tasks.length, 1);
@@ -96,7 +96,7 @@ test('invalid, duplicate or indirect assignments never create child tasks', asyn
 test('a market skill is read once per task and a failed download falls back to its description', async () => {
   const { state, root, run } = setup();
   const skill = { scope: 'global', sourceId: 'skillssh', catalogId: 'skillssh:skill:acme/demo', name: '市场技能', description: '报价说明' };
-  state.skills.push(skill, { ...skill, scope: 'personal', ownerId: 'ceo' });
+  state.skills.push(skill, { ...skill, scope: 'personal', ownerId: 'member-1' });
   let downloads = 0;
   await run(({ skills, employee }, decide) => {
     assert.deepEqual(skills, [{ name: '市场技能', description: '报价说明', content: '' }]);

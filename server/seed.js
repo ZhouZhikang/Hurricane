@@ -7,6 +7,7 @@ export const GLOBAL_ENGINE_ID = 'deepseek-harness';
 
 export function migrateState(parsed) {
   if (!parsed || typeof parsed !== 'object') return null;
+  if (parsed.schema === 8) return parsed;
   if (parsed.schema === 6) {
     return migrateState({
       ...parsed,
@@ -23,8 +24,36 @@ export function migrateState(parsed) {
   if (parsed.schema === 7) {
     const mcpServers = globalTools(parsed.mcpServers ?? []);
     const cliTools = globalTools(parsed.cliTools ?? []);
-    if (mcpServers === parsed.mcpServers && cliTools === parsed.cliTools) return parsed;
-    return { ...parsed, mcpServers, cliTools };
+    const current = mcpServers === parsed.mcpServers && cliTools === parsed.cliTools
+      ? parsed
+      : { ...parsed, mcpServers, cliTools };
+    const old = current.company ?? {};
+    const nodes = (current.nodes ?? []).map((node) => {
+      const { type, ...member } = node;
+      return {
+        ...member,
+        department: node.department === '全公司' ? '' : (node.department ?? ''),
+        unit: node.unit ?? '',
+      };
+    });
+    if (nodes.length === 1 && nodes[0].name === '待任命的 CEO') {
+      nodes[0] = {
+        ...nodes[0],
+        name: '新员工',
+        role: '普通员工',
+        department: '',
+      };
+    }
+    const organization = {
+      name: old.name === '未命名公司' ? '未命名组织' : (old.name ?? '未命名组织'),
+      defaultProviderId: old.defaultProviderId === 'deepseek' ? GLOBAL_ENGINE_ID : (old.defaultProviderId ?? GLOBAL_ENGINE_ID),
+      tagline: old.tagline === '设置 CEO 与团队，把目标逐级拆解，把汇报逐级汇总。'
+        ? '设置成员与部门，把任务逐级拆解，把汇报逐级汇总。'
+        : (old.tagline ?? ''),
+      ...(old.models ? { models: old.models } : {}),
+    };
+    const { company: _retiredCompany, ...rest } = current;
+    return { ...rest, schema: 8, organization, nodes };
   }
   if (parsed.schema === 5) {
     const custom = (parsed.marketplaces ?? []).filter(m => !retiredMarkets.has(m.id));
@@ -77,21 +106,19 @@ export function migrateState(parsed) {
 
 export function createInitialState() {
   return {
-    schema: 7,
-    company: {
-      name: '未命名公司',
-      ceoId: 'ceo',
+    schema: 8,
+    organization: {
+      name: '未命名组织',
       defaultProviderId: GLOBAL_ENGINE_ID,
-      tagline: '设置 CEO 与团队，把目标逐级拆解，把汇报逐级汇总。',
+      tagline: '设置成员与部门，把任务逐级拆解，把汇报逐级汇总。',
     },
     nodes: [
       {
-        id: 'ceo',
+        id: 'member-1',
         parentId: null,
-        name: '待任命的 CEO',
-        role: '首席执行官',
-        type: 'ceo',
-        department: '全公司',
+        name: '新员工',
+        role: '普通员工',
+        department: '',
         unit: '',
         avatarHue: 214,
         order: 0,

@@ -67,13 +67,19 @@ export async function patchNode(id: string, patch: Record<string, string>): Prom
   return payload.state;
 }
 
+export async function reparentNode(id: string, parentId: string): Promise<AppState> {
+  const payload = await request<{ state: AppState }>(`/api/nodes/${encodeURIComponent(id)}/parent`, {
+    method: 'PATCH',
+    body: JSON.stringify({ parentId }),
+  });
+  return payload.state;
+}
+
 export async function createNode(input: {
   parentId: string;
   name: string;
   role: string;
   department?: string;
-  appointment?: 'employee' | 'subdepartment';
-  parentDepartment?: string;
   unit?: string;
 }): Promise<AppState> {
   const payload = await request<{ state: AppState }>('/api/nodes', {
@@ -83,8 +89,8 @@ export async function createNode(input: {
   return payload.state;
 }
 
-export async function patchCompany(patch: { name?: string; tagline?: string }): Promise<AppState> {
-  const payload = await request<{ state: AppState }>('/api/company', {
+export async function patchOrganization(patch: { name?: string; tagline?: string }): Promise<AppState> {
+  const payload = await request<{ state: AppState }>('/api/organization', {
     method: 'PATCH',
     body: JSON.stringify(patch),
   });

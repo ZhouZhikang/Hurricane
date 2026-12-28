@@ -89,12 +89,33 @@ export function ProviderPill({ provider, showModel = false }: { provider?: Provi
   );
 }
 
-export function MemberStatus({ status }: { status: OrgNode['status'] }) {
+export function MemberStatus({
+  status,
+  onClick,
+  label,
+}: {
+  status: OrgNode['status'];
+  onClick?: () => void;
+  label?: string;
+}) {
   const busy = status === 'working';
-  return (
-    <span className={`status-badge ${busy ? 'tone-lime' : 'tone-neutral'}`}>
+  const className = `status-badge ${busy ? 'tone-lime' : 'tone-neutral'} ${onClick ? 'status-badge-button' : ''}`;
+  const content = (
+    <>
       <span className="status-dot" />
       {busy ? '忙碌' : '空闲'}
+    </>
+  );
+  if (onClick) {
+    return (
+      <button type="button" className={className} onClick={onClick} aria-label={label} title={label}>
+        {content}
+      </button>
+    );
+  }
+  return (
+    <span className={className}>
+      {content}
     </span>
   );
 }

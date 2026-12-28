@@ -21,7 +21,7 @@ export function EnginesPage({ state, actions }: PageProps) {
     (p): p is Provider & { installation: NonNullable<Provider['installation']> } => Boolean(p.installation),
   );
   const manual = state.providers.filter(p => !p.installation);
-  const currentProvider = installed.find(p => p.id === state.company.defaultProviderId);
+  const currentProvider = installed.find(p => p.id === state.organization.defaultProviderId);
 
   const refresh = useCallback(async () => {
     setScanning(true);
